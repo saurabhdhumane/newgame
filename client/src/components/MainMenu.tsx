@@ -15,10 +15,15 @@ import type { DifficultyLevel, GameModeId, GameSettings } from '../shared/types'
 
 interface MainMenuProps {
   settings: GameSettings;
+  careerRankTitle: string;
+  careerCredits: number;
   onStartMode: (mode: GameModeId) => void;
   onSelectDifficulty: (difficulty: DifficultyLevel) => void;
   onSelectTrain: (trainId: string) => void;
   onOpenSettings: () => void;
+  onOpenBooking: () => void;
+  onOpenTimetable: () => void;
+  onOpenCareer: () => void;
   onToggleMute: () => void;
   onOpenUpcoming: (feature: string) => void;
 }
@@ -27,10 +32,15 @@ const DIFFICULTIES: DifficultyLevel[] = ['easy', 'medium', 'hard', 'expert'];
 
 export function MainMenu({
   settings,
+  careerRankTitle,
+  careerCredits,
   onStartMode,
   onSelectDifficulty,
   onSelectTrain,
   onOpenSettings,
+  onOpenBooking,
+  onOpenTimetable,
+  onOpenCareer,
   onToggleMute,
   onOpenUpcoming,
 }: MainMenuProps) {
@@ -186,31 +196,23 @@ export function MainMenu({
           </div>
 
           <div className="nav-rail-links">
-            <button
-              type="button"
-              className="rail-link-btn"
-              onClick={() => onOpenUpcoming('Multiplayer Lobby')}
-            >
+            <button type="button" className="rail-link-btn" onClick={onOpenBooking} id="btn-open-booking">
               <Users size={14} />
-              Multiplayer
-              <span className="rail-tag">PH3</span>
+              Book Ticket
+              <span className="rail-tag" style={{ color: '#f4a22c' }}>{careerCredits} CR</span>
             </button>
-            <button
-              type="button"
-              className="rail-link-btn"
-              onClick={() => onOpenUpcoming('Global Leaderboard')}
-            >
+            <button type="button" className="rail-link-btn" onClick={onOpenTimetable} id="btn-open-timetable">
+              <Timer size={14} />
+              Timetable
+            </button>
+            <button type="button" className="rail-link-btn" onClick={onOpenCareer} id="btn-open-career">
               <Trophy size={14} />
-              Leaderboard
-              <span className="rail-tag">PH3</span>
+              Career
+              <span className="rail-tag">{careerRankTitle.split(' ')[0].toUpperCase()}</span>
             </button>
-            <button
-              type="button"
-              className="rail-link-btn"
-              onClick={() => onOpenUpcoming('Driver Profile & Garage')}
-            >
+            <button type="button" className="rail-link-btn" onClick={() => onOpenUpcoming('Multiplayer Lobby')}>
               <User size={14} />
-              Profile
+              Multiplayer
               <span className="rail-tag">PH3</span>
             </button>
           </div>

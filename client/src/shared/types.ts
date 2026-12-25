@@ -29,6 +29,7 @@ export type GameModeId =
   | 'freedrive'
   | 'survival'
   | 'weatherchallenge'
+  | 'passenger'
   | 'multiplayer';
 
 export type SignalAspect = 'green' | 'double_yellow' | 'yellow' | 'red';
@@ -451,4 +452,203 @@ export interface MultiplayerRoomState {
   status: 'lobby' | 'countdown' | 'racing' | 'finished';
   players: MultiplayerPlayerSlot[];
   railwayState?: NetworkRailwaySnapshot;
+}
+
+// --- Open World AI Traffic, Timetable, Passenger & Career Contracts ---
+
+export type TrafficCategory =
+  | 'local'
+  | 'express'
+  | 'superfast'
+  | 'long_distance'
+  | 'freight'
+  | 'service';
+
+export type TrafficStatus =
+  | 'en_route'
+  | 'approaching'
+  | 'stopped'
+  | 'doors_open'
+  | 'doors_closing'
+  | 'departing'
+  | 'holding_signal';
+
+export interface ScheduledStop {
+  stationId: string;
+  stationName: string;
+  distance: number;
+  platformLane: number;
+  scheduledArrivalSec: number;
+  scheduledDepartureSec: number;
+  dwellSeconds: number;
+}
+
+export interface AITrafficTrain {
+  id: string;
+  trainNumber: string;
+  name: string;
+  category: TrafficCategory;
+  direction: 1 | -1; // 1 = northbound (0 -> 6000m), -1 = southbound (6000 -> 0m)
+  lane: number;
+  distance: number;
+  speed: number;
+  maxSpeed: number;
+  status: TrafficStatus;
+  doorsOpen: boolean;
+  doorTimer: number;
+  currentStopIndex: number;
+  stops: ScheduledStop[];
+  originName: string;
+  destinationName: string;
+  color: string;
+  secondaryColor: string;
+  /** Currently reserved platform key (stationId:lane) or null. */
+  reservedPlatformKey: string | null;
+}
+
+export interface TimetableEntry {
+  id: string;
+  trainNumber: string;
+  name: string;
+  category: TrafficCategory;
+  direction: 'NB' | 'SB';
+  originName: string;
+  destinationName: string;
+  nextStationName: string;
+  platformLabel: string;
+  trackLabel: string;
+  scheduledTime: string;
+  speedKmh: number;
+  status: TrafficStatus;
+  doorsOpen: boolean;
+}
+
+export interface CoachSeat {
+  seatId: string;
+  label: string;
+  row: number;
+  side: 'left' | 'right';
+  occupied: boolean;
+  reservedByPlayer: boolean;
+}
+
+export interface CoachDef {
+  coachId: string;
+  label: string;
+  type: 'executive_chair' | 'sleeper' | 'economy';
+  fareMultiplier: number;
+  seats: CoachSeat[];
+}
+
+export interface TicketRecord {
+  pnr: string;
+  trainId: string;
+  trainNumber: string;
+  trainName: string;
+  fromStationId: string;
+  fromStationName: string;
+  toStationId: string;
+  toStationName: string;
+  coachId: string;
+  coachLabel: string;
+  seatId: string;
+  seatLabel: string;
+  platformLane: number;
+  fareCredits: number;
+  status: 'booked' | 'boarded' | 'completed';
+}
+
+export type PassengerLocation = 'platform' | 'interior' | 'seated' | 'exited';
+
+export type CrowdState = 'entering' | 'waiting' | 'boarding' | 'seated' | 'alighting' | 'exiting';
+
+export interface CrowdPassenger {
+  id: string;
+  stationId: string;
+  state: CrowdState;
+  x: number;
+  z: number;
+  targetZ: number;
+  colorHex: number;
+  animPhase: number;
+}
+
+export interface PassengerJourneySnapshot {
+  active: boolean;
+  location: PassengerLocation;
+  cameraView: 'first_person' | 'third_person';
+  ticket: TicketRecord | null;
+  activeStationName: string;
+  boardedTrainName: string | null;
+  boardedTrainSpeedKmh: number;
+  boardedTrainDoorsOpen: boolean;
+  boardedTrainStatus: TrafficStatus | null;
+  nextStopName: string | null;
+  distanceToDestM: number | null;
+  nearDoorPrompt: string | null;
+  canBoardNow: boolean;
+  canSitNow: boolean;
+  canExitNow: boolean;
+  playerCoachLabel: string;
+  announcement: string | null;
+  walkPos: { x: number; z: number };
+}
+
+export type CareerRankId =
+  | 'trainee'
+  | 'assistant'
+  | 'passenger_driver'
+  | 'express_driver'
+  | 'senior_loco';
+
+export interface CareerMissionDef {
+  id: string;
+  title: string;
+  description: string;
+  xpReward: number;
+  creditReward: number;
+  minRank: CareerRankId;
+}
+
+export interface CareerStats {
+  totalRaces: number;
+  racesWon: number;
+  totalDistanceKm: number;
+  totalStationStops: number;
+  totalPassengerJourneys: number;
+  totalSpads: number;
+  totalCrashes: number;
+  emergencyBrakesCompleted: number;
+  bestTimeSec: number | null;
+}
+
+export interface CareerProfile {
+  xp: number;
+  credits: number;
+  rankId: CareerRankId;
+  safetyScore: number; // 0..100
+  completedMissionIds: string[];
+  achievements: string[];
+  unlockedTrainIds: string[];
+  stats: CareerStats;
+}
+
+export interface MultiplayerTrafficSync {
+  simTimeSec: number;
+  trains: Array<{
+    id: string;
+    lane: number;
+    distance: number;
+    speed: number;
+    status: TrafficStatus;
+    doorsOpen: boolean;
+  }>;
+  passengers: Array<{
+    socketId: string;
+    location: PassengerLocation;
+    stationId?: string;
+    trainId?: string;
+    coachId?: string;
+    seatId?: string;
+  }>;
 }

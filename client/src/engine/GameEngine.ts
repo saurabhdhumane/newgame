@@ -50,6 +50,11 @@ import {
 import { TrackSystem } from './TrackSystem';
 import { CAR_FOLLOW_OFFSETS, buildTrainVisual, type TrainVisual } from './TrainBuilder';
 import { WeatherSystem } from './WeatherSystem';
+import { TrafficManager, getNetworkStations } from './TrafficManager';
+import { CrowdAISystem, PassengerController, canBoardTrain, canExitTrain } from './PassengerSystem';
+import { buildHumanCharacter, buildWalkableInterior, type HumanCharacterVisual, type WalkableInteriorVisual } from './InteriorBuilder';
+import { applyRunOutcome, loadCareerProfile } from './CareerService';
+import type { AITrafficTrain, CareerProfile, PassengerJourneySnapshot, TicketRecord, TimetableEntry } from '../shared/types';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -61,6 +66,8 @@ interface Particle {
 export class GameEngine {
   private readonly container: HTMLElement;
   private readonly onHudUpdate: (snapshot: HudSnapshot) => void;
+  private readonly onPassengerUpdate?: (snapshot: PassengerJourneySnapshot) => void;
+  private readonly onCareerUpdate?: (profile: CareerProfile) => void;
   private renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -71,6 +78,22 @@ export class GameEngine {
   private weatherSys: WeatherSystem;
   private readonly cameraCtrl = new CameraController();
   private readonly audio: AudioEngine;
+
+  // Open-World AI Railway Traffic, Passenger Journey & Persistent Career
+  public readonly trafficManager = new TrafficManager();
+  private readonly trafficVisuals = new Map<string, TrainVisual>();
+  private readonly passengerCtrl = new PassengerController();
+  private readonly crowdAI = new CrowdAISystem('medium');
+  private readonly interiorVisual: WalkableInteriorVisual;
+  private readonly humanVisual: HumanCharacterVisual;
+  private activeTicket: TicketRecord | null = null;
+  private activeAnnouncement: string | null = null;
+  private announcementTtl = 0;
+  private careerProfile: CareerProfile = loadCareerProfile();
+  private runUsedEmergencyBrake = false;
+  private runCareerAwarded = false;
+  private interactQueued = false;
+  private togglePassengerCamQueued = false;
 
   private settings: GameSettings;
   private phase: RacePhase = 'menu';
@@ -115,10 +138,14 @@ export class GameEngine {
     container: HTMLElement,
     initialSettings: GameSettings,
     onHudUpdate: (snapshot: HudSnapshot) => void,
+    onPassengerUpdate?: (snapshot: PassengerJourneySnapshot) => void,
+    onCareerUpdate?: (profile: CareerProfile) => void,
   ) {
     this.container = container;
     this.settings = initialSettings;
     this.onHudUpdate = onHudUpdate;
+    this.onPassengerUpdate = onPassengerUpdate;
+    this.onCareerUpdate = onCareerUpdate;
     this.audio = new AudioEngine(initialSettings.audio);
 
     const preset = GRAPHICS_PRESETS[initialSettings.graphics];
@@ -157,6 +184,18 @@ export class GameEngine {
     this.weatherSys.apply(initialSettings.weather, initialSettings.timeOfDay, initialSettings.graphics);
     this.track.setWetSurface(this.weatherSys.isWet());
 
+    // Walkable 2-coach interior & articulated human passenger character (visible in Passenger Mode)
+    this.interiorVisual = buildWalkableInterior();
+    this.interiorVisual.group.visible = false;
+    this.scene.add(this.interiorVisual.group);
+
+    this.humanVisual = buildHumanCharacter();
+    this.humanVisual.group.visible = false;
+    this.scene.add(this.humanVisual.group);
+
+    // Spawn 6 persistent bidirectional AI railway traffic trains onto the corridor
+    this.spawnTrafficVisuals();
+
     this.scene.add(this.particleGroup);
     this.initParticlePools();
 
@@ -171,7 +210,66 @@ export class GameEngine {
 
     this.lastTimestamp = performance.now();
     this.emitHudSnapshot();
+    this.onCareerUpdate?.(this.careerProfile);
     this.loop(this.lastTimestamp);
+  }
+
+  private spawnTrafficVisuals(): void {
+    for (const tr of this.trafficManager.trains) {
+      const spec = {
+        ...TRAIN_ROSTER[0],
+        id: tr.id,
+        name: tr.name,
+        livery: {
+          primary: tr.color,
+          secondary: tr.secondaryColor,
+          accent: '#f8fafc',
+          roof: '#2c3540',
+          undercarriage: '#171b20',
+          stripe: tr.secondaryColor,
+        },
+      };
+      const vis = buildTrainVisual(spec, this.textures, false);
+      this.scene.add(vis.root);
+      this.trafficVisuals.set(tr.id, vis);
+    }
+  }
+
+  public getTimetableEntries(): TimetableEntry[] {
+    return this.trafficManager.getTimetableEntries();
+  }
+
+  public getTrafficTrains(): AITrafficTrain[] {
+    return this.trafficManager.trains;
+  }
+
+  public getSimTimeSec(): number {
+    return this.trafficManager.simTimeSec;
+  }
+
+  public getCareerProfile(): CareerProfile {
+    return this.careerProfile;
+  }
+
+  public startPassengerJourney(ticket: TicketRecord): void {
+    this.audio.unlock();
+    this.activeTicket = ticket;
+    this.careerProfile = { ...this.careerProfile, credits: Math.max(0, this.careerProfile.credits - ticket.fareCredits) };
+    this.onCareerUpdate?.(this.careerProfile);
+    this.passengerCtrl.resetToPlatform();
+    this.mode = 'passenger';
+    this.phase = 'racing';
+    this.activeAnnouncement = `Head to Platform ${ticket.platformLane + 1} for ${ticket.trainNumber} ${ticket.trainName}`;
+    this.announcementTtl = 4.5;
+    this.emitPassengerSnapshot();
+  }
+
+  public triggerPassengerInteract(): void {
+    this.interactQueued = true;
+  }
+
+  public togglePassengerCamera(): void {
+    this.togglePassengerCamQueued = true;
   }
 
   public getMinimapPoints(): MinimapPoint[] {
@@ -286,6 +384,8 @@ export class GameEngine {
     this.queuedLeft = false;
     this.queuedRight = false;
     this.lightsToggleQueued = false;
+    this.runUsedEmergencyBrake = false;
+    this.runCareerAwarded = false;
     this.updateStartSignals(3);
     this.track.updateRailwayVisuals(this.latestSignals, this.junctions, this.crossings);
   }
@@ -451,6 +551,14 @@ export class GameEngine {
       this.cycleCamera();
       return;
     }
+    if (code === 'KeyE' && this.mode === 'passenger') {
+      this.interactQueued = true;
+      return;
+    }
+    if (code === 'KeyV' && this.mode === 'passenger') {
+      this.togglePassengerCamQueued = true;
+      return;
+    }
     if (code === 'KeyH' && (this.phase === 'racing' || this.phase === 'countdown')) {
       this.hornQueued = true;
       return;
@@ -533,6 +641,186 @@ export class GameEngine {
     }
   }
 
+  private syncTrafficMeshes(): void {
+    for (const tr of this.trafficManager.trains) {
+      const vis = this.trafficVisuals.get(tr.id);
+      if (!vis) continue;
+      // Hide traffic visuals while inside the dedicated passenger interior view to save GPU
+      vis.root.visible = !(this.mode === 'passenger' && (this.passengerCtrl.location === 'interior' || this.passengerCtrl.location === 'seated'));
+      const lat = getLaneOffsetX(tr.lane);
+      vis.cars.forEach((car, carIdx) => {
+        const carS = tr.distance - tr.direction * CAR_FOLLOW_OFFSETS[carIdx];
+        const smp = this.track.sampleTrack(carS);
+        const pos = smp.position.clone().addScaledVector(smp.right, lat);
+        car.position.copy(pos);
+        const orient = this.track.getOrientationMatrix(smp, 0);
+        car.quaternion.setFromRotationMatrix(orient);
+        if (tr.direction === -1) car.rotateY(Math.PI);
+      });
+      vis.updateEffects(tr.distance * 1.9, false, tr.status === 'approaching', this.weatherSys.isNight(), true);
+    }
+  }
+
+  private awardCareer(completed: boolean, crashed: boolean, player: RacerState, passengerDone = false): void {
+    if (this.runCareerAwarded) return;
+    this.runCareerAwarded = true;
+    const res = applyRunOutcome(this.careerProfile, {
+      mode: this.mode,
+      completed,
+      crashed,
+      rank: player.rank,
+      finishTimeSec: player.finishTime ?? this.raceTime,
+      distanceKm: player.distance / 1000,
+      stationStops: player.stationStops,
+      spadCount: player.spadCount,
+      weather: this.settings.weather,
+      usedEmergencyBrake: this.runUsedEmergencyBrake,
+      passengerJourneyCompleted: passengerDone,
+    });
+    this.careerProfile = res.profile;
+    this.onCareerUpdate?.(this.careerProfile);
+    if (res.newlyCompleted.length > 0) {
+      this.showCallout(`MISSION COMPLETE · +${res.xpEarned} XP`, 'accent', 2.6);
+    }
+  }
+
+  private stepPassengerMode(dt: number): void {
+    if (!this.activeTicket) return;
+    const ticket = this.activeTicket;
+    const train = this.trafficManager.getTrainById(ticket.trainId);
+    const stations = getNetworkStations();
+    const depSt = stations.find((s) => s.id === ticket.fromStationId) ?? stations[0];
+    const destSt = stations.find((s) => s.id === ticket.toStationId) ?? stations[stations.length - 1];
+
+    if (this.togglePassengerCamQueued) {
+      this.togglePassengerCamQueued = false;
+      this.passengerCtrl.cameraView = this.passengerCtrl.cameraView === 'first_person' ? 'third_person' : 'first_person';
+    }
+
+    const pInput = {
+      forward: this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp'),
+      backward: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown'),
+      left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
+      right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
+      run: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
+      jump: this.keysDown.has('Space'),
+    };
+    this.passengerCtrl.update(pInput, dt);
+
+    const canBoard = this.passengerCtrl.location === 'platform' && canBoardTrain(train, ticket);
+    const canExit = this.passengerCtrl.location === 'interior' && canExitTrain(train);
+    const nearSeat = this.passengerCtrl.location === 'interior' && Math.abs(this.passengerCtrl.z - 4.2) < 4.5;
+
+    if (this.interactQueued) {
+      this.interactQueued = false;
+      if (canBoard) {
+        this.passengerCtrl.enterInterior();
+        ticket.status = 'boarded';
+        this.activeAnnouncement = `Boarded ${ticket.trainName} · Walk to seat ${ticket.seatLabel}`;
+        this.announcementTtl = 3.5;
+        this.audio.playStationChime();
+      } else if (this.passengerCtrl.location === 'seated') {
+        this.passengerCtrl.standFromSeat();
+      } else if (nearSeat) {
+        this.passengerCtrl.sitInSeat(ticket.seatLabel.endsWith('A') || ticket.seatLabel.endsWith('B') ? 'left' : 'right', 4.2);
+        this.activeAnnouncement = `Seated at ${ticket.coachId} ${ticket.seatLabel} · Enjoy the journey!`;
+        this.announcementTtl = 3.5;
+      } else if (canExit) {
+        this.passengerCtrl.resetToPlatform();
+        ticket.status = 'completed';
+        const arrivedDest = train && Math.abs(train.distance - destSt.distance) < 160;
+        if (arrivedDest) {
+          this.activeAnnouncement = `Arrived at ${destSt.name}! Journey Completed (+260 XP)`;
+          const dummyPlayer = this.racers.find((r) => r.isPlayer);
+          if (dummyPlayer) this.awardCareer(true, false, dummyPlayer, true);
+        } else {
+          this.activeAnnouncement = `Exited at station platform`;
+        }
+        this.announcementTtl = 4.0;
+        this.audio.playStationChime();
+      } else if (this.passengerCtrl.location === 'platform' && train && Math.abs(train.speed) > 0.5) {
+        this.activeAnnouncement = `Cannot board moving train (${Math.round(msToKmh(train.speed))} km/h)! Wait for doors to open.`;
+        this.announcementTtl = 2.6;
+        this.audio.playSwitchLockedBuzz();
+      }
+    }
+
+    // Position 3D walkable coach interior & passenger camera
+    const isInside = this.passengerCtrl.location === 'interior' || this.passengerCtrl.location === 'seated';
+    this.interiorVisual.group.visible = isInside;
+    this.interiorVisual.update(this.beaconPulseTime, ticket.seatId);
+
+    const anchorS = train && isInside ? train.distance : depSt.distance;
+    const smp = this.track.sampleTrack(anchorS);
+    const latOffset = isInside ? getLaneOffsetX(train?.lane ?? 1) : -12.5;
+    const anchorPos = smp.position.clone().addScaledVector(smp.right, latOffset);
+
+    if (isInside) {
+      this.interiorVisual.group.position.copy(anchorPos).add(new THREE.Vector3(0, 1.1, 0));
+      this.interiorVisual.group.quaternion.setFromRotationMatrix(this.track.getOrientationMatrix(smp));
+      this.humanVisual.group.visible = this.passengerCtrl.cameraView === 'third_person';
+      const localChar = new THREE.Vector3(this.passengerCtrl.x, this.passengerCtrl.y + 1.1, this.passengerCtrl.z);
+      localChar.applyMatrix4(this.interiorVisual.group.matrixWorld);
+      this.humanVisual.group.position.copy(localChar);
+      this.humanVisual.group.quaternion.copy(this.interiorVisual.group.quaternion);
+      this.humanVisual.group.rotateY(this.passengerCtrl.yaw);
+      this.humanVisual.update(this.passengerCtrl.isMoving, this.passengerCtrl.isRunning, this.passengerCtrl.walkAnimPhase);
+
+      const eyeLocal = new THREE.Vector3(this.passengerCtrl.x, this.passengerCtrl.y + (this.passengerCtrl.location === 'seated' ? 2.15 : 2.65), this.passengerCtrl.z);
+      const lookLocal = eyeLocal.clone().add(new THREE.Vector3(-Math.sin(this.passengerCtrl.yaw) * 4, -0.1, -Math.cos(this.passengerCtrl.yaw) * 4));
+      if (this.passengerCtrl.cameraView === 'third_person') {
+        eyeLocal.add(new THREE.Vector3(Math.sin(this.passengerCtrl.yaw) * 2.4, 0.35, Math.cos(this.passengerCtrl.yaw) * 2.4));
+      }
+      this.interiorVisual.group.updateMatrixWorld(true);
+      this.camera.position.copy(eyeLocal.applyMatrix4(this.interiorVisual.group.matrixWorld));
+      this.camera.lookAt(lookLocal.applyMatrix4(this.interiorVisual.group.matrixWorld));
+    } else {
+      this.humanVisual.group.visible = true;
+      const charWorld = anchorPos.clone().addScaledVector(smp.right, this.passengerCtrl.x).addScaledVector(smp.tangent, -this.passengerCtrl.z).add(new THREE.Vector3(0, 1.25 + this.passengerCtrl.y, 0));
+      this.humanVisual.group.position.copy(charWorld);
+      this.humanVisual.group.quaternion.setFromRotationMatrix(this.track.getOrientationMatrix(smp));
+      this.humanVisual.group.rotateY(this.passengerCtrl.yaw);
+      this.humanVisual.update(this.passengerCtrl.isMoving, this.passengerCtrl.isRunning, this.passengerCtrl.walkAnimPhase);
+
+      const backOffset = this.passengerCtrl.cameraView === 'third_person' ? 5.2 : 0.35;
+      this.camera.position.copy(charWorld).add(new THREE.Vector3(Math.sin(this.passengerCtrl.yaw) * backOffset, this.passengerCtrl.cameraView === 'third_person' ? 2.6 : 1.55, Math.cos(this.passengerCtrl.yaw) * backOffset));
+      const lookAtPt = charWorld.clone().add(new THREE.Vector3(-Math.sin(this.passengerCtrl.yaw) * 8, 1.3, -Math.cos(this.passengerCtrl.yaw) * 8));
+      this.camera.lookAt(lookAtPt);
+    }
+    this.camera.fov = 62;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private emitPassengerSnapshot(): void {
+    if (!this.onPassengerUpdate) return;
+    const t = this.activeTicket;
+    const train = t ? this.trafficManager.getTrainById(t.trainId) : null;
+    const stations = getNetworkStations();
+    const depSt = t ? stations.find((s) => s.id === t.fromStationId) : stations[0];
+    const destSt = t ? stations.find((s) => s.id === t.toStationId) : null;
+
+    this.onPassengerUpdate({
+      active: this.mode === 'passenger',
+      location: this.passengerCtrl.location,
+      cameraView: this.passengerCtrl.cameraView,
+      ticket: t,
+      activeStationName: depSt?.name ?? 'Pinehurst Terminal',
+      boardedTrainName: train ? `${train.trainNumber} ${train.name}` : null,
+      boardedTrainSpeedKmh: train ? Math.round(msToKmh(train.speed)) : 0,
+      boardedTrainDoorsOpen: Boolean(train?.doorsOpen),
+      boardedTrainStatus: train?.status ?? null,
+      nextStopName: train?.stops[train.currentStopIndex]?.stationName ?? null,
+      distanceToDestM: train && destSt ? Math.round(Math.abs(destSt.distance - train.distance)) : null,
+      nearDoorPrompt: null,
+      canBoardNow: this.passengerCtrl.location === 'platform' && canBoardTrain(train, t),
+      canSitNow: this.passengerCtrl.location === 'interior' && Math.abs(this.passengerCtrl.z - 4.2) < 4.5,
+      canExitNow: this.passengerCtrl.location === 'interior' && canExitTrain(train),
+      playerCoachLabel: t?.coachLabel ?? 'A1 · Executive Chair Car',
+      announcement: this.activeAnnouncement,
+      walkPos: { x: this.passengerCtrl.x, z: this.passengerCtrl.z },
+    });
+  }
+
   private isCrossingBellNear(distance: number): boolean {
     const c = getUpcomingCrossing(distance, 180);
     return c ? Boolean(this.crossings[c.crossing.id]?.bellActive) : false;
@@ -559,11 +847,34 @@ export class GameEngine {
       this.callout.ttl -= dt;
       if (this.callout.ttl <= 0) this.callout = null;
     }
+    if (this.announcementTtl > 0) {
+      this.announcementTtl -= dt;
+      if (this.announcementTtl <= 0) this.activeAnnouncement = null;
+    }
+
+    // Persistent bidirectional AI railway traffic & crowd AI run continuously across the living network!
+    const trafficEvents = this.trafficManager.step(dt);
+    this.crowdAI.update(this.trafficManager.trains, dt);
+    this.syncTrafficMeshes();
+    for (const te of trafficEvents) {
+      if (this.mode === 'passenger' && te.trainId === this.activeTicket?.trainId) {
+        this.activeAnnouncement = te.message;
+        this.announcementTtl = 4.0;
+        this.audio.playStationChime();
+      }
+    }
 
     const player = this.racers.find((r) => r.isPlayer);
-    const playerDist = player?.distance ?? 0;
+    const playerDist = this.mode === 'passenger'
+      ? (this.trafficManager.getTrainById(this.activeTicket?.trainId ?? '')?.distance ?? 120)
+      : (player?.distance ?? 0);
     const wind = this.weatherSys.getWindIntensity();
-    const inCabinView = this.cameraMode === 'cabin' && (this.phase === 'countdown' || this.phase === 'racing');
+    const inCabinView = this.cameraMode === 'cabin' && (this.phase === 'countdown' || this.phase === 'racing') && this.mode !== 'passenger';
+
+    if (this.mode !== 'passenger') {
+      this.interiorVisual.group.visible = false;
+      this.humanVisual.group.visible = false;
+    }
 
     // Thunder lightning trigger
     if (this.weatherSys.update(this.camera.position, dt)) {
@@ -582,6 +893,20 @@ export class GameEngine {
         this.weatherSys.sunDir,
         this.weatherSys.nightFactor,
       );
+
+    if (this.mode === 'passenger') {
+      updateEnv(playerDist);
+      this.stepPassengerMode(dt);
+      const boardedTr = this.activeTicket ? this.trafficManager.getTrainById(this.activeTicket.trainId) : null;
+      this.audio.updateRunningAudio(boardedTr?.speed ?? 0, false, false, (boardedTr?.speed ?? 0) > 2, 'normal', true, false, dt);
+      this.renderer.render(this.scene, this.camera);
+      this.hudEmitTimer += dt;
+      if (this.hudEmitTimer >= 0.08) {
+        this.hudEmitTimer = 0;
+        this.emitPassengerSnapshot();
+      }
+      return;
+    }
 
     if (this.phase === 'menu') {
       updateEnv(0);
@@ -647,6 +972,7 @@ export class GameEngine {
           this.showCallout(`HEADLIGHTS ${player.headlightsOn ? 'ON' : 'OFF'}`, 'neutral', 1.2);
         }
         if (events.emergencyBrakeTriggered) {
+          this.runUsedEmergencyBrake = true;
           this.audio.playEmergencyBrake();
           this.showCallout('EMERGENCY BRAKE!', 'warning', 1.6);
         }
@@ -675,6 +1001,7 @@ export class GameEngine {
           this.phase = 'crashed';
           this.audio.playCatastrophicCrash();
           if (player) {
+            this.awardCareer(false, true, player);
             const pPos = this.track.getLaneWorldPoint(player.distance, player.lanePosition, 2.0);
             this.spawnSparks(pPos, 32);
             this.spawnSmoke(pPos, 8);
@@ -689,6 +1016,7 @@ export class GameEngine {
         for (const fin of events.finishedRacers) {
           if (fin.isPlayer) {
             this.phase = 'finished';
+            this.awardCareer(true, false, fin);
             this.audio.playFinishFanfare(fin.rank === 1);
           }
         }

@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Home, Play, RotateCcw, Settings, X } from 'lucide-react';
+import { CareerDashboardModal } from './components/CareerDashboardModal';
 import { GameOverOverlay } from './components/GameOverOverlay';
 import { MainMenu } from './components/MainMenu';
+import { PassengerHud } from './components/PassengerHud';
 import { RacingHud } from './components/RacingHud';
 import { ResultsOverlay } from './components/ResultsOverlay';
 import { SettingsModal } from './components/SettingsModal';
+import { TicketBookingModal } from './components/TicketBookingModal';
+import { TrafficBoardModal } from './components/TrafficBoardModal';
+import { getRankForXp, loadCareerProfile } from './engine/CareerService';
 import { GameEngine } from './engine/GameEngine';
 import { TRAIN_ROSTER } from './shared/constants';
 import type {
+  CareerProfile,
   DifficultyLevel,
   GameModeId,
   GameSettings,
   HudSnapshot,
   InputState,
   MinimapPoint,
+  PassengerJourneySnapshot,
+  TicketRecord,
 } from './shared/types';
 
 const DEFAULT_SETTINGS: GameSettings = {
@@ -38,16 +46,25 @@ export function App() {
 
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [passengerSnap, setPassengerSnap] = useState<PassengerJourneySnapshot | null>(null);
+  const [careerProfile, setCareerProfile] = useState<CareerProfile>(() => loadCareerProfile());
   const [minimapPoints, setMinimapPoints] = useState<MinimapPoint[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [timetableOpen, setTimetableOpen] = useState(false);
+  const [careerOpen, setCareerOpen] = useState(false);
   const [upcomingFeature, setUpcomingFeature] = useState<string | null>(null);
 
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
-    const engine = new GameEngine(host, DEFAULT_SETTINGS, (snapshot) => {
-      setHud(snapshot);
-    });
+    const engine = new GameEngine(
+      host,
+      DEFAULT_SETTINGS,
+      (snapshot) => setHud(snapshot),
+      (pSnap) => setPassengerSnap(pSnap),
+      (profile) => setCareerProfile(profile),
+    );
     engineRef.current = engine;
     setMinimapPoints(engine.getMinimapPoints());
 
@@ -64,8 +81,16 @@ export function App() {
 
   const handleStartMode = (mode: GameModeId) => {
     setSettingsOpen(false);
+    setBookingOpen(false);
+    setTimetableOpen(false);
+    setCareerOpen(false);
     setUpcomingFeature(null);
     engineRef.current?.startRace(mode);
+  };
+
+  const handleBookTicket = (ticket: TicketRecord) => {
+    setBookingOpen(false);
+    engineRef.current?.startPassengerJourney(ticket);
   };
 
   const handleSelectDifficulty = (difficulty: DifficultyLevel) => {
@@ -88,24 +113,44 @@ export function App() {
   };
 
   const phase = hud?.phase ?? 'menu';
+  const isPassengerActive = Boolean(passengerSnap?.active && hud?.mode === 'passenger');
+  const rankDef = getRankForXp(careerProfile.xp);
 
   return (
     <main className="app-shell">
       <div ref={canvasHostRef} className="canvas-host" />
 
-      {phase === 'menu' && (
+      {phase === 'menu' && !isPassengerActive && (
         <MainMenu
           settings={settings}
+          careerRankTitle={rankDef.title}
+          careerCredits={careerProfile.credits}
           onStartMode={handleStartMode}
           onSelectDifficulty={handleSelectDifficulty}
           onSelectTrain={handleSelectTrain}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenBooking={() => setBookingOpen(true)}
+          onOpenTimetable={() => setTimetableOpen(true)}
+          onOpenCareer={() => setCareerOpen(true)}
           onToggleMute={handleToggleMute}
           onOpenUpcoming={(feature) => setUpcomingFeature(feature)}
         />
       )}
 
-      {hud && (phase === 'countdown' || phase === 'racing' || phase === 'paused') && (
+      {isPassengerActive && passengerSnap && (
+        <PassengerHud
+          snapshot={passengerSnap}
+          onInteract={() => engineRef.current?.triggerPassengerInteract()}
+          onToggleCameraView={() => engineRef.current?.togglePassengerCamera()}
+          onOpenTimetable={() => setTimetableOpen(true)}
+          onExitMode={() => {
+            setPassengerSnap(null);
+            engineRef.current?.returnToMenu();
+          }}
+        />
+      )}
+
+      {!isPassengerActive && hud && (phase === 'countdown' || phase === 'racing' || phase === 'paused') && (
         <RacingHud
           hud={hud}
           minimapPoints={minimapPoints}
@@ -140,6 +185,9 @@ export function App() {
               <button type="button" className="btn-secondary" onClick={() => engineRef.current?.cycleCamera()}>
                 <Camera size={16} />
                 Cycle Camera View
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setTimetableOpen(true)}>
+                Live Railway Timetable
               </button>
               <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
                 <Settings size={16} />
@@ -178,6 +226,30 @@ export function App() {
         />
       )}
 
+      {bookingOpen && engineRef.current && (
+        <TicketBookingModal
+          trains={engineRef.current.getTrafficTrains()}
+          credits={careerProfile.credits}
+          onBook={handleBookTicket}
+          onClose={() => setBookingOpen(false)}
+        />
+      )}
+
+      {timetableOpen && engineRef.current && (
+        <TrafficBoardModal
+          simTimeSec={engineRef.current.getSimTimeSec()}
+          entries={engineRef.current.getTimetableEntries()}
+          onClose={() => setTimetableOpen(false)}
+        />
+      )}
+
+      {careerOpen && (
+        <CareerDashboardModal
+          profile={careerProfile}
+          onClose={() => setCareerOpen(false)}
+        />
+      )}
+
       {upcomingFeature && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={upcomingFeature}>
           <div className="modal-card" style={{ maxWidth: 460 }}>
@@ -196,10 +268,9 @@ export function App() {
               </button>
             </div>
             <p style={{ fontSize: 14, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-              You&apos;re running the <strong>Phase 1 Playable Prototype</strong> on Mountain Express.
               Real-time Socket.IO multiplayer rooms (2–8 players), MongoDB-backed user profiles (with local fallback),
-              global leaderboards, and additional environments (Modern City, Desert Run, Tropical Express, Snow Adventure)
-              will be implemented in Phases 2 and 3.
+              and shared live AI traffic synchronization (`MultiplayerTrafficSync` &amp; `MultiplayerCrashSync` contracts already wired)
+              will be added in the backend multiplayer phase.
             </p>
             <div className="modal-actions">
               <button type="button" className="btn-accent" onClick={() => setUpcomingFeature(null)}>

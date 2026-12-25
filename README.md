@@ -2,9 +2,20 @@
 
 A high-speed 3D railway racing game built with **React**, **TypeScript**, **Three.js (WebGL)**, and **Web Audio API**.
 
-## Ultimate Environment, Graphics & Gameplay Expansion
+## Open World Railway Simulator & Career Mode
 
 ### Implemented
+- **Persistent AI Railway Traffic & Timetable (`TrafficManager.ts`, `TrafficBoardModal.tsx`)**
+  - **6 bidirectional AI train categories:** `Alpine Local`, `Mountain Express`, `Summit Superfast`, `Valley Overnight`, `Timber Freight`, and `Rail Inspection Unit`
+  - Centralized simulation clock (`HH:MM:SS`), **platform reservation manager**, safe headway separation, and a full **10-step station arrival/departure state machine** (approach → brake → stop → doors open → dwell → doors close → depart)
+- **Passenger Journey Mode & Ticket Booking (`PassengerSystem.ts`, `TicketBookingModal.tsx`, `PassengerHud.tsx`)**
+  - Book real tickets across stations with live train selection, **coach classes (`A1 Executive`, `B1 AC Sleeper`, `C1 Second Class`)**, **seat availability grid**, fare calculation, credits deduction, and PNR issuance
+  - **Strict boarding validation:** blocks boarding moving trains or closed doors; board (`E`) only when stopped with doors open
+  - **Controllable human character:** `WASD` walk, `Shift` run, `Space` jump, `V` 1st/3rd person camera, collision-aware platform & coach movement, and **crowd AI** state machine synced to train arrivals
+- **Walkable 3D Coach Interiors (`InteriorBuilder.ts`)**
+  - Dedicated 2-coach interior (`Executive Chair Car` + `AC Sleeper Berth Car`) with cushioned seats, reserved seat highlight, upper/lower berths, luggage racks, oscillating ceiling fans, warm LED lights, lavatory module, route display board, and emergency extinguisher
+- **Persistent Railway Career Mode (`CareerService.ts`, `CareerDashboardModal.tsx`)**
+  - **5 Ranks (`Trainee Driver` → `Senior Locomotive Driver`)**, **8 live gameplay-tracked missions**, XP & virtual credits, safety score, unlocked trains, achievements, and driving stats persisted via `localStorage`
 - **GLSL Animated Water Rendering (`WaterSystem.ts`)**
   - Custom vertex/fragment water shader with multi-octave flowing waves, Fresnel sky/environment reflections, sun/moon specular shimmer, shallow-to-deep turquoise transparency, and shoreline foam
   - **Eagle Gorge River**, **Mirror Alpine Lake**, **Twin Cascading Waterfall** with rising mist particles, **Highland Reservoir**, and **Azure Coastal Ocean Bay**
