@@ -1,0 +1,218 @@
+import {
+  ChevronRight,
+  Compass,
+  Play,
+  Settings,
+  Timer,
+  Trophy,
+  User,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { DIFFICULTY_CONFIGS, TRAIN_ROSTER } from '../shared/constants';
+import type { DifficultyLevel, GameModeId, GameSettings } from '../shared/types';
+
+interface MainMenuProps {
+  settings: GameSettings;
+  onStartMode: (mode: GameModeId) => void;
+  onSelectDifficulty: (difficulty: DifficultyLevel) => void;
+  onSelectTrain: (trainId: string) => void;
+  onOpenSettings: () => void;
+  onToggleMute: () => void;
+  onOpenUpcoming: (feature: string) => void;
+}
+
+const DIFFICULTIES: DifficultyLevel[] = ['easy', 'medium', 'hard', 'expert'];
+
+export function MainMenu({
+  settings,
+  onStartMode,
+  onSelectDifficulty,
+  onSelectTrain,
+  onOpenSettings,
+  onToggleMute,
+  onOpenUpcoming,
+}: MainMenuProps) {
+  const selectedTrain =
+    TRAIN_ROSTER.find((t) => t.id === settings.selectedTrainId) ?? TRAIN_ROSTER[0];
+  const diffInfo = DIFFICULTY_CONFIGS[settings.difficulty];
+
+  const statItems = [
+    { label: 'Top Speed', val: Math.round((selectedTrain.stats.maxSpeed / 92) * 100) },
+    { label: 'Accel', val: Math.round((selectedTrain.stats.acceleration / 17) * 100) },
+    { label: 'Braking', val: Math.round((selectedTrain.stats.braking / 27) * 100) },
+    { label: 'Handling', val: Math.round((selectedTrain.stats.handling / 1.2) * 100) },
+    { label: 'Stability', val: Math.round(selectedTrain.stats.stability * 100) },
+  ];
+
+  return (
+    <div className="menu-overlay">
+      <header className="menu-topbar">
+        <div className="brand-mark">
+          <span className="brand-eyebrow">Alpine Corridor · Phase 1 Prototype</span>
+          <h1 className="brand-title">Railway Rush 3D</h1>
+          <p className="brand-subtitle">
+            Switch between 4 parallel mountain rails at 300+ km/h. Draft rivals, clear maintenance zones, and take the viaduct finish first.
+          </p>
+        </div>
+
+        <div className="topbar-actions">
+          <button type="button" className="icon-btn" onClick={onToggleMute} id="btn-menu-mute">
+            {settings.audio.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+          <button type="button" className="icon-btn" onClick={onOpenSettings} id="btn-menu-settings">
+            <Settings size={16} />
+            Settings
+          </button>
+        </div>
+      </header>
+
+      <div className="menu-main-grid">
+        <section className="menu-panel" aria-label="Race launcher">
+          <button
+            type="button"
+            className="primary-cta"
+            id="btn-play-race"
+            onClick={() => onStartMode('singleplayer')}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              <Play size={22} fill="currentColor" />
+              Play Race
+            </span>
+            <ChevronRight size={24} />
+          </button>
+
+          <div className="mode-row">
+            <button
+              type="button"
+              className="mode-btn"
+              id="btn-mode-practice"
+              onClick={() => onStartMode('practice')}
+            >
+              <Compass size={15} />
+              Practice
+            </button>
+            <button
+              type="button"
+              className="mode-btn"
+              id="btn-mode-timetrial"
+              onClick={() => onStartMode('timetrial')}
+            >
+              <Timer size={15} />
+              Time Trial
+            </button>
+          </div>
+
+          <div>
+            <div className="control-group-label">
+              <span>AI Difficulty</span>
+              <span>{diffInfo.label}</span>
+            </div>
+            <div className="segment-row">
+              {DIFFICULTIES.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  id={`btn-diff-${d}`}
+                  className={`segment-btn ${settings.difficulty === d ? 'active' : ''}`}
+                  onClick={() => onSelectDifficulty(d)}
+                >
+                  {DIFFICULTY_CONFIGS[d].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="control-group-label">
+              <span>Express Consist</span>
+              <span>{selectedTrain.number}</span>
+            </div>
+            <div className="train-picker-list">
+              {TRAIN_ROSTER.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  id={`btn-train-${t.id}`}
+                  className={`train-card-btn ${settings.selectedTrainId === t.id ? 'active' : ''}`}
+                  onClick={() => onSelectTrain(t.id)}
+                >
+                  <div className="train-swatch-row">
+                    <span className="train-swatch" style={{ background: t.livery.secondary }} />
+                    <span className="train-card-num">{t.number}</span>
+                  </div>
+                  <div className="train-card-name">{t.name}</div>
+                  <div className="train-card-cat">{t.category}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="nav-rail-links">
+            <button
+              type="button"
+              className="rail-link-btn"
+              onClick={() => onOpenUpcoming('Multiplayer Lobby')}
+            >
+              <Users size={14} />
+              Multiplayer
+              <span className="rail-tag">PH3</span>
+            </button>
+            <button
+              type="button"
+              className="rail-link-btn"
+              onClick={() => onOpenUpcoming('Global Leaderboard')}
+            >
+              <Trophy size={14} />
+              Leaderboard
+              <span className="rail-tag">PH3</span>
+            </button>
+            <button
+              type="button"
+              className="rail-link-btn"
+              onClick={() => onOpenUpcoming('Driver Profile & Garage')}
+            >
+              <User size={14} />
+              Profile
+              <span className="rail-tag">PH3</span>
+            </button>
+          </div>
+        </section>
+
+        <aside className="menu-side-summary" aria-label="Selected train specifications">
+          <div className="control-group-label" style={{ marginBottom: 2 }}>
+            <span>{selectedTrain.category}</span>
+            <span>{selectedTrain.number}</span>
+          </div>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 700, lineHeight: 1 }}>
+            {selectedTrain.name}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 4 }}>
+            {statItems.map((s) => (
+              <div key={s.label} className="stat-row">
+                <span>{s.label}</span>
+                <div className="stat-track">
+                  <div className="stat-fill" style={{ width: `${Math.min(100, s.val)}%` }} />
+                </div>
+                <span className="stat-val">{s.val}</span>
+              </div>
+            ))}
+          </div>
+        </aside>
+      </div>
+
+      <footer className="menu-footer-hints">
+        <div className="key-hint-list">
+          <span className="key-hint"><kbd className="kbd">W / ↑</kbd> Throttle</span>
+          <span className="key-hint"><kbd className="kbd">S / ↓</kbd> Brake</span>
+          <span className="key-hint"><kbd className="kbd">A / D</kbd> Switch Track</span>
+          <span className="key-hint"><kbd className="kbd">SPACE</kbd> Boost</span>
+          <span className="key-hint"><kbd className="kbd">C</kbd> Camera</span>
+          <span className="key-hint"><kbd className="kbd">H</kbd> Horn</span>
+        </div>
+        <span>Mountain Express · 3.4 km · 4 Tracks</span>
+      </footer>
+    </div>
+  );
+}

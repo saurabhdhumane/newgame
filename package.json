@@ -1,0 +1,13 @@
+{
+  "name": "railway-rush-3d",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Railway Rush 3D - Multiplayer 3D Railway Racing Game",
+  "scripts": {
+    "dev": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "preview": "npm --prefix client run preview",
+    "test": "npm --prefix client run test",
+    "typecheck": "npm --prefix client run typecheck"
+  }
+}
