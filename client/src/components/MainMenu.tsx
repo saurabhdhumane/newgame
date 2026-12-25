@@ -207,12 +207,13 @@ export function MainMenu({
           <span className="key-hint"><kbd className="kbd">W / ↑</kbd> Throttle</span>
           <span className="key-hint"><kbd className="kbd">S / ↓</kbd> Brake</span>
           <span className="key-hint"><kbd className="kbd">A / D</kbd> Switch @ Junction</span>
+          <span className="key-hint"><kbd className="kbd">E</kbd> Emerg Brake</span>
           <span className="key-hint"><kbd className="kbd">SPACE</kbd> Boost</span>
           <span className="key-hint"><kbd className="kbd">C</kbd> Camera (6)</span>
           <span className="key-hint"><kbd className="kbd">L</kbd> Lights</span>
           <span className="key-hint"><kbd className="kbd">H</kbd> Horn</span>
         </div>
-        <span>Mountain Express · 4.2 km · 2–4 Tracks</span>
+        <span>Mountain Express · 6.0 km · 2–4 Tracks</span>
       </footer>
     </div>
   );

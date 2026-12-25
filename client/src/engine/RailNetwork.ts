@@ -25,7 +25,9 @@ export const TRACK_SEGMENTS: TrackSegmentDef[] = [
   { id: 'seg-tunnel1', start: 1840, end: 2480, lanes: [1, 2], speedLimitKmh: 250, label: 'Ironspine Double Track' },
   { id: 'seg-valley', start: 2480, end: 3300, lanes: [0, 1, 2, 3], speedLimitKmh: 310, label: 'Cascade Express Straight' },
   { id: 'seg-summit', start: 3300, end: 3860, lanes: [1, 2], speedLimitKmh: 260, label: 'Summit Bore Double Track' },
-  { id: 'seg-finish', start: 3860, end: 4480, lanes: [0, 1, 2, 3], speedLimitKmh: 320, label: 'Alpine Finish Sprint' },
+  { id: 'seg-highland', start: 3860, end: 4650, lanes: [0, 1, 2, 3], speedLimitKmh: 300, label: 'Highland Meadow Corridor' },
+  { id: 'seg-canyon', start: 4650, end: 5600, lanes: [1, 2], speedLimitKmh: 255, label: 'Highland Canyon Double Track' },
+  { id: 'seg-finish', start: 5600, end: 6280, lanes: [0, 1, 2, 3], speedLimitKmh: 325, label: 'Alpine Finish Sprint' },
 ];
 
 /**
@@ -117,10 +119,44 @@ export const JUNCTION_DEFS: JunctionDef[] = [
   },
   {
     id: 'J6',
-    name: 'Finish Fanout',
+    name: 'Highland Fanout',
     approachStart: 3690,
     bladeStart: 3815,
     switchEnd: 3905,
+    type: 'diverge',
+    fromLanes: [1, 2],
+    toLanes: [0, 1, 2, 3],
+    routes: [
+      { fromLane: 1, toLane: 0, direction: 'left', speedLimitKmh: 235 },
+      { fromLane: 1, toLane: 1, direction: 'straight', speedLimitKmh: 290 },
+      { fromLane: 1, toLane: 2, direction: 'right', speedLimitKmh: 245 },
+      { fromLane: 2, toLane: 1, direction: 'left', speedLimitKmh: 245 },
+      { fromLane: 2, toLane: 2, direction: 'straight', speedLimitKmh: 290 },
+      { fromLane: 2, toLane: 3, direction: 'right', speedLimitKmh: 235 },
+    ],
+  },
+  {
+    id: 'J7',
+    name: 'Canyon Merge',
+    approachStart: 4470,
+    bladeStart: 4600,
+    switchEnd: 4690,
+    type: 'converge',
+    fromLanes: [0, 1, 2, 3],
+    toLanes: [1, 2],
+    routes: [
+      { fromLane: 0, toLane: 1, direction: 'right', speedLimitKmh: 205 },
+      { fromLane: 1, toLane: 1, direction: 'straight', speedLimitKmh: 255 },
+      { fromLane: 2, toLane: 2, direction: 'straight', speedLimitKmh: 255 },
+      { fromLane: 3, toLane: 2, direction: 'left', speedLimitKmh: 205 },
+    ],
+  },
+  {
+    id: 'J8',
+    name: 'Finish Fanout',
+    approachStart: 5430,
+    bladeStart: 5560,
+    switchEnd: 5650,
     type: 'diverge',
     fromLanes: [1, 2],
     toLanes: [0, 1, 2, 3],
@@ -154,11 +190,21 @@ export const STATION_DEFS: StationDef[] = [
     speedLimitKmh: 175,
     isStopChallenge: true,
   },
+  {
+    id: 'st-highland-pass',
+    name: 'Highland Pass',
+    start: 4320,
+    end: 4480,
+    lanes: [0, 1, 2, 3],
+    speedLimitKmh: 170,
+    isStopChallenge: true,
+  },
 ];
 
 export const ROAD_CROSSING_DEFS: RoadCrossingDef[] = [
   { id: 'rc-ironspine', name: 'Ironspine Rd Crossing', distance: 2355, roadWidth: 11, lanes: [1, 2] },
   { id: 'rc-cascade', name: 'Valley Highway Crossing', distance: 2915, roadWidth: 12, lanes: [0, 1, 2, 3] },
+  { id: 'rc-highland', name: 'Highland Crossing', distance: 4140, roadWidth: 11, lanes: [0, 1, 2, 3] },
 ];
 
 /** Generate ordered signalling blocks per active lane across all segments (~320m each). */

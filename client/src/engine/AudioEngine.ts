@@ -349,6 +349,75 @@ export class AudioEngine {
     src.stop(t + 0.25);
   }
 
+  public playThunder(): void {
+    if (!this.ctx || !this.noiseBuffer || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(190, t);
+    filter.frequency.exponentialRampToValueAtTime(60, t + 1.1);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.sfxGain);
+    src.start(t);
+    src.stop(t + 1.18);
+  }
+
+  public playEmergencyBrake(): void {
+    if (!this.ctx || !this.noiseBuffer || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 1800;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.24, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.sfxGain);
+    src.start(t);
+    src.stop(t + 0.58);
+  }
+
+  public playCatastrophicCrash(): void {
+    if (!this.ctx || !this.noiseBuffer || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    // Deep metallic crunch + glass shatter transient
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1400, t);
+    lp.frequency.exponentialRampToValueAtTime(160, t + 0.9);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.55, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(t);
+    src.stop(t + 1.0);
+
+    const shard = this.ctx.createOscillator();
+    shard.type = 'sawtooth';
+    shard.frequency.setValueAtTime(220, t);
+    shard.frequency.exponentialRampToValueAtTime(48, t + 0.65);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.28, t);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+    shard.connect(sg);
+    sg.connect(this.sfxGain);
+    shard.start(t);
+    shard.stop(t + 0.72);
+  }
+
   public playCountdownBeep(isGo: boolean): void {
     if (!this.ctx || !this.sfxGain) return;
     const t = this.ctx.currentTime;

@@ -3,10 +3,14 @@ import {
   MOUNTAIN_EXPRESS_OBSTACLES,
   MOUNTAIN_EXPRESS_ZONES,
   TRACK_CONFIG,
+  WEATHER_ADHESION,
   kmhToMs,
   msToKmh,
 } from '../shared/constants';
 import type {
+  CrashReport,
+  CrashSeverity,
+  DerailCarOffset,
   DifficultyLevel,
   GameModeId,
   InputState,
@@ -18,6 +22,7 @@ import type {
   SwitchDirection,
   TrackObstacle,
   TrainSpec,
+  WeatherType,
   ZoneType,
 } from '../shared/types';
 import {
@@ -30,6 +35,7 @@ import {
   getAvailableDirections,
   getJunctionAtBlades,
   getNextSignalForRacer,
+  getSegmentAt,
   getStationAt,
   getUpcomingJunction,
   resolveJunctionRoute,
@@ -59,7 +65,7 @@ export function getTrackCurvatureAtDistance(distance: number): number {
   const xpp =
     -Math.sin(s * 0.0017) * 0.0017 * 0.0017 * 125 -
     Math.sin(s * 0.0038 + 0.65) * 0.0038 * 0.0038 * 48;
-  return xpp * 10; // scaled signed curvature matching TrackSystem lookahead
+  return xpp * 10;
 }
 
 export function getObstacleInLane(
@@ -90,6 +96,32 @@ export function getNearestObstacleAhead(
     }
   }
   return best;
+}
+
+function emptyDerailOffsets(): DerailCarOffset[] {
+  return [
+    { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 },
+    { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 },
+    { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 },
+  ];
+}
+
+export function triggerDerailment(racer: RacerState, severity: Exclude<CrashSeverity, 'none'>): void {
+  racer.crashed = true;
+  racer.crashSeverity = severity;
+  racer.crashTimer = 0;
+  racer.isBoosting = false;
+  racer.throttleNotch = 0;
+  racer.brakePressureBar = 0;
+  racer.emergencyBrake = true;
+
+  const mult = severity === 'critical' ? 1.0 : 0.6;
+  // Physical jackknife carriage misalignment offsets (lead twists right, coach 2 tilts left, tail separates slightly)
+  racer.derailOffsets = [
+    { x: 2.1 * mult, y: -0.25, z: -0.8, yaw: -0.34 * mult, pitch: -0.06 * mult, roll: 0.24 * mult },
+    { x: -1.8 * mult, y: -0.18, z: 1.1, yaw: 0.28 * mult, pitch: 0.04 * mult, roll: -0.2 * mult },
+    { x: 1.3 * mult, y: -0.12, z: 2.6 * mult, yaw: -0.18 * mult, pitch: -0.03 * mult, roll: 0.14 * mult },
+  ];
 }
 
 export function createInitialRacers(
@@ -126,9 +158,15 @@ export function createInitialRacers(
     isBoosting: false,
     boostActiveTime: 0,
     isBraking: false,
+    emergencyBrake: false,
     throttleNotch: 0,
     brakePressureBar: 5.0,
     headlightsOn: true,
+    health: 100,
+    crashed: false,
+    crashSeverity: 'none',
+    crashTimer: 0,
+    derailOffsets: emptyDerailOffsets(),
     inHazard: false,
     draftAmount: 0,
     grade: 0,
@@ -163,7 +201,6 @@ export function createInitialRacers(
   });
 
   racers.push(makeRacer('player', playerName.trim() || 'Express Driver', true, playerTrain, laneOrder[0], 1));
-
   if (mode === 'practice' || mode === 'timetrial') return racers;
 
   const aiTrains = roster.filter((t) => t.id !== playerTrain.id);
@@ -188,7 +225,10 @@ export interface PhysicsEvents {
   stationDeparted: string | null;
   restrictiveSignalWarning: boolean;
   lightsToggled: boolean;
+  emergencyBrakeTriggered: boolean;
   collisionPairs: Array<[string, string]>;
+  minorDamage: boolean;
+  crashReport: CrashReport | null;
   finishedRacers: RacerState[];
   boostStarted: string[];
   signals: SignalState[];
@@ -198,9 +238,9 @@ export interface SimulationContext {
   junctions: Record<string, JunctionState>;
   stations: Record<string, StationState>;
   crossings: Record<string, RoadCrossingState>;
+  weather?: WeatherType;
 }
 
-/** Shifts a switch direction one step left (-1) or right (+1) among available junction directions. */
 function stepSwitchDirection(
   current: SwitchDirection,
   available: SwitchDirection[],
@@ -233,7 +273,10 @@ export function stepPhysics(
     stationDeparted: null,
     restrictiveSignalWarning: false,
     lightsToggled: false,
+    emergencyBrakeTriggered: false,
     collisionPairs: [],
+    minorDamage: false,
+    crashReport: null,
     finishedRacers: [],
     boostStarted: [],
     signals: [],
@@ -241,42 +284,34 @@ export function stepPhysics(
 
   const diffCfg = DIFFICULTY_CONFIGS[difficulty];
   const player = racers.find((r) => r.isPlayer);
+  const weather: WeatherType = sim?.weather ?? 'clear';
+  const adhesion = WEATHER_ADHESION[weather];
 
-  // 1. Evaluate true block occupancy & 4-aspect railway signals
   const signals = evaluateBlockSignals(racers);
   events.signals = signals;
 
-  // 2. Update interlocking locks on physical junction blades
   if (sim) {
     for (const j of JUNCTION_DEFS) {
       const js = sim.junctions[j.id];
       if (!js) continue;
       js.locked = racers.some(
-        (r) => r.distance >= j.bladeStart - 6 && r.distance - TRACK_CONFIG.trainLength <= j.switchEnd + 4,
+        (r) => !r.crashed && r.distance >= j.bladeStart - 6 && r.distance - TRACK_CONFIG.trainLength <= j.switchEnd + 4,
       );
     }
   }
 
-  // 3. Handle player's headlight toggle & REAL junction-only switching request
   if (player && playerInput.toggleLights) {
     player.headlightsOn = !player.headlightsOn;
     events.lightsToggled = true;
   }
 
-  if (player && (playerInput.leftPressed || playerInput.rightPressed) && !player.finished) {
+  if (player && !player.crashed && !player.finished && (playerInput.leftPressed || playerInput.rightPressed)) {
     const upcoming = getUpcomingJunction(player.distance, 260);
-    if (!upcoming) {
-      // REAL RAILWAY RULE: cannot switch tracks outside a junction!
-      events.noJunctionWarning = true;
-    } else if (player.distance >= upcoming.bladeStart) {
+    if (!upcoming || player.distance >= upcoming.bladeStart) {
       events.noJunctionWarning = true;
     } else {
       const available = getAvailableDirections(upcoming, player.targetLane);
-      const nextDir = stepSwitchDirection(
-        player.pendingJunctionDir,
-        available,
-        playerInput.leftPressed ? -1 : 1,
-      );
+      const nextDir = stepSwitchDirection(player.pendingJunctionDir, available, playerInput.leftPressed ? -1 : 1);
       if (nextDir) {
         player.pendingJunctionDir = nextDir;
         if (sim?.junctions[upcoming.id] && !sim.junctions[upcoming.id].locked) {
@@ -289,11 +324,21 @@ export function stepPhysics(
     }
   }
 
-  // 4. Advance every train
   for (const r of racers) {
     r.bumpTimer = Math.max(0, r.bumpTimer - dt);
 
-    // Signal lookahead & stopping distance
+    if (r.crashed) {
+      // Decelerate derailed wreck sharply to a smoking halt!
+      r.crashTimer += dt;
+      r.speed = Math.max(0, r.speed - 28 * dt);
+      r.distance += r.speed * dt;
+      continue;
+    }
+
+    // Mass factor normalizes acceleration/braking relative to 400t baseline consist
+    const massFactor = 400 / Math.max(250, r.trainSpec.stats.massTons);
+    const damageGrip = 0.7 + (r.health / 100) * 0.3;
+
     const nextSig = getNextSignalForRacer(r, signals);
     const prevSigAspect = r.upcomingSignalAspect;
     if (nextSig) {
@@ -304,23 +349,17 @@ export function stepPhysics(
       r.upcomingSignalDist = null;
     }
 
-    r.stoppingDistance = calculateStoppingDistance(r.speed, r.trainSpec.stats.braking);
+    r.stoppingDistance = calculateStoppingDistance(r.speed, r.trainSpec.stats.braking * adhesion * massFactor);
     r.brakeWarning =
       r.upcomingSignalAspect === 'red' &&
       r.upcomingSignalDist !== null &&
       r.stoppingDistance >= r.upcomingSignalDist * 0.88 &&
       r.speed > 8;
 
-    if (
-      r.isPlayer &&
-      r.upcomingSignalAspect !== 'green' &&
-      prevSigAspect === 'green' &&
-      (r.upcomingSignalDist ?? 999) < 380
-    ) {
+    if (r.isPlayer && r.upcomingSignalAspect !== 'green' && prevSigAspect === 'green' && (r.upcomingSignalDist ?? 999) < 380) {
       events.restrictiveSignalWarning = true;
     }
 
-    // Check SPAD (Signal Passed At Danger) for player passing a RED signal
     if (
       r.isPlayer &&
       !r.finished &&
@@ -336,12 +375,11 @@ export function stepPhysics(
       events.spadTriggered = true;
     }
 
-    // Physical junction traversal: lock route when entering blades & smoothly follow turnout spline!
+    // Junction traversal & route locking
     const activeJunction = getJunctionAtBlades(r.distance);
     if (activeJunction) {
       if (r.inJunctionId !== activeJunction.id) {
         r.inJunctionId = activeJunction.id;
-        // AI chooses greenest / least-hazardous route at diverging junctions
         let chosenDir: SwitchDirection = r.pendingJunctionDir;
         if (!r.isPlayer) {
           const available = getAvailableDirections(activeJunction, r.targetLane);
@@ -354,7 +392,7 @@ export function stepPhysics(
             const obsAhead = getNearestObstacleAhead(activeJunction.switchEnd, rt.toLane, 280, obstacles);
             if (!obsAhead) score += 90;
             const occAhead = racers.some(
-              (o) => o.id !== r.id && o.targetLane === rt.toLane && o.distance > r.distance && o.distance - r.distance < 110,
+              (o) => !o.crashed && o.id !== r.id && o.targetLane === rt.toLane && o.distance > r.distance && o.distance - r.distance < 110,
             );
             if (occAhead) score -= 75;
             if (score > bestScore) {
@@ -367,15 +405,13 @@ export function stepPhysics(
 
         const route = resolveJunctionRoute(activeJunction, r.targetLane, chosenDir);
         if (route) {
-          // Missed alternate switch opportunity callout for player
           if (
             r.isPlayer &&
             activeJunction.type === 'diverge' &&
             chosenDir === 'straight' &&
             getAvailableDirections(activeJunction, r.targetLane).length > 1
           ) {
-            const obsSame = getNearestObstacleAhead(activeJunction.switchEnd, route.toLane, 320, obstacles);
-            if (obsSame) {
+            if (getNearestObstacleAhead(activeJunction.switchEnd, route.toLane, 320, obstacles)) {
               events.missedJunctionWarning = activeJunction.name;
             }
           }
@@ -385,7 +421,6 @@ export function stepPhysics(
         }
       }
 
-      // Continuous position along the exact physical junction turnout geometry!
       const t = Math.max(
         0,
         Math.min(1, (r.distance - activeJunction.bladeStart) / Math.max(1, activeJunction.switchEnd - activeJunction.bladeStart)),
@@ -399,14 +434,13 @@ export function stepPhysics(
         r.inJunctionId = null;
         r.lanePosition = r.targetLane;
       }
-      // Realistic curve cant / banking lean on sweeping curves
       const curveBank = Math.max(-0.065, Math.min(0.065, r.curvature * r.speed * 0.055));
       r.rollAngle += (curveBank - r.rollAngle) * Math.min(1, dt * 6);
     }
 
-    // Input selection (player vs AI respecting signals & speed limits)
     let accel = false;
     let brake = false;
+    let emergBrake = false;
     let wantBoost = false;
 
     if (r.finished) {
@@ -414,25 +448,22 @@ export function stepPhysics(
     } else if (r.isPlayer) {
       accel = playerInput.accelerate;
       brake = playerInput.brake;
+      emergBrake = playerInput.emergencyBrake;
       wantBoost = playerInput.boost;
+      if (emergBrake && !r.emergencyBrake && r.speed > 4) {
+        events.emergencyBrakeTriggered = true;
+      }
     } else {
-      // AI respects RED signals and slows for YELLOW / speed limits realistically
       const mustStopForRed = r.upcomingSignalAspect === 'red' && (r.upcomingSignalDist ?? 999) < r.stoppingDistance + 42;
       const shouldCaution =
         (r.upcomingSignalAspect === 'yellow' && r.speed > kmhToMs(140)) ||
         r.speed > kmhToMs(r.speedLimitKmh + 12);
-
       if (mustStopForRed) {
-        accel = false;
         brake = true;
-        wantBoost = false;
       } else if (shouldCaution) {
-        accel = false;
         brake = r.speed > kmhToMs(r.speedLimitKmh + 22);
-        wantBoost = false;
       } else {
         accel = true;
-        brake = false;
         wantBoost =
           r.upcomingSignalAspect === 'green' &&
           !r.inHazard &&
@@ -441,38 +472,35 @@ export function stepPhysics(
       }
     }
 
-    // Smooth throttle notch & pneumatic brake pipe pressure (drives real cabin gauges!)
-    const targetThrottle = accel && !brake ? 1 : 0;
+    r.emergencyBrake = emergBrake;
+    const anyBrake = brake || emergBrake;
+    const targetThrottle = accel && !anyBrake ? 1 : 0;
     r.throttleNotch += (targetThrottle - r.throttleNotch) * Math.min(1, dt * 4.5);
-    const targetBar = brake ? 3.1 : 5.0;
-    r.brakePressureBar += (targetBar - r.brakePressureBar) * Math.min(1, dt * (brake ? 4.2 : 1.9));
+    const targetBar = emergBrake ? 0.0 : brake ? 3.1 : 5.0;
+    r.brakePressureBar += (targetBar - r.brakePressureBar) * Math.min(1, dt * (emergBrake ? 10 : brake ? 4.2 : 1.9));
 
-    // Slipstream drafting
     let draft = 0;
     if (!r.finished && r.speed > 28) {
       for (const other of racers) {
-        if (other.id === r.id) continue;
+        if (other.crashed || other.id === r.id) continue;
         if (Math.abs(other.lanePosition - r.lanePosition) < 0.55) {
           const gap = other.distance - r.distance;
           if (gap > TRACK_CONFIG.trainLength * 0.85 && gap < 120) {
-            const strength = 1 - (gap - TRACK_CONFIG.trainLength * 0.85) / (120 - TRACK_CONFIG.trainLength * 0.85);
-            draft = Math.max(draft, Math.max(0, Math.min(1, strength)));
+            draft = Math.max(draft, Math.max(0, Math.min(1, 1 - (gap - TRACK_CONFIG.trainLength * 0.85) / (120 - TRACK_CONFIG.trainLength * 0.85))));
           }
         }
       }
     }
     r.draftAmount = draft;
 
-    // Obstacle / maintenance check
     const activeObs = getObstacleInLane(r.distance, r.targetLane, obstacles);
     r.inHazard = activeObs !== null;
     const aheadObs = getNearestObstacleAhead(r.distance, r.targetLane, 210, obstacles);
     r.hazardAhead = aheadObs !== null;
     r.hazardAheadDist = aheadObs ? aheadObs.dist : null;
 
-    // Boost logic
     const wasBoosting = r.isBoosting;
-    if (!r.finished && wantBoost && r.boostEnergy > (wasBoosting ? 0.5 : 8) && !brake && r.bumpTimer <= 0) {
+    if (!r.finished && wantBoost && r.boostEnergy > (wasBoosting ? 0.5 : 8) && !anyBrake && r.bumpTimer <= 0) {
       r.isBoosting = true;
       r.boostEnergy = Math.max(0, r.boostEnergy - TRACK_CONFIG.boostDrainPerSecond * dt);
       r.boostActiveTime += dt;
@@ -484,20 +512,17 @@ export function stepPhysics(
       r.boostEnergy = Math.min(100, r.boostEnergy + regen * dt);
     }
 
-    // Track geometry properties
     r.grade = getTrackGradeAtDistance(r.distance);
     r.curvature = getTrackCurvatureAtDistance(r.distance);
     r.speedLimitKmh = computeSpeedLimitKmh(r.distance, Math.abs(r.curvature));
     r.isOverspeed = msToKmh(r.speed) > r.speedLimitKmh + 10;
 
-    // Compute dynamic top speed
-    let maxSpeed = r.trainSpec.stats.maxSpeed;
+    let maxSpeed = r.trainSpec.stats.maxSpeed * damageGrip;
     if (!r.isPlayer) {
       maxSpeed *= diffCfg.aiSpeedScale;
-      if (player && !player.finished) {
+      if (player && !player.finished && !player.crashed) {
         const delta = player.distance - r.distance;
-        const normalized = Math.max(-1, Math.min(1, delta / 280));
-        maxSpeed *= 1 + normalized * diffCfg.aiRubberBandStrength;
+        maxSpeed *= 1 + Math.max(-1, Math.min(1, delta / 280)) * diffCfg.aiRubberBandStrength;
       }
     }
     if (r.isBoosting) maxSpeed *= TRACK_CONFIG.boostSpeedMultiplier;
@@ -506,34 +531,30 @@ export function stepPhysics(
       const stabilityRelief = (1 - activeObs.speedFactor) * (r.trainSpec.stats.stability * 0.24);
       maxSpeed *= Math.min(1, activeObs.speedFactor + stabilityRelief);
     }
-    if (r.bumpTimer > 0) maxSpeed *= 0.68; // SPAD emergency brake or collision stun
+    if (r.bumpTimer > 0) maxSpeed *= 0.68;
 
-    // Longitudinal acceleration, momentum & braking
     const gradeForce = -r.grade * 46;
-    r.isBraking = brake && r.speed > 0.8;
-    const baseAccel = r.trainSpec.stats.acceleration * (r.isPlayer ? 1 : diffCfg.aiAccelScale);
-    if (accel && !brake) {
+    r.isBraking = anyBrake && r.speed > 0.8;
+    const baseAccel = r.trainSpec.stats.acceleration * (r.isPlayer ? 1 : diffCfg.aiAccelScale) * massFactor * Math.sqrt(adhesion) * damageGrip;
+    const brakeDecel = r.trainSpec.stats.braking * (emergBrake ? 1.62 : 1.0) * massFactor * adhesion;
+
+    if (accel && !anyBrake) {
       const ratio = Math.min(1, r.speed / Math.max(1, maxSpeed));
       const torqueFactor = r.isBoosting ? 1.52 : Math.max(0.28, 1.05 - ratio * 0.72);
       r.speed += (baseAccel * torqueFactor + gradeForce) * dt;
-    } else if (brake) {
-      r.speed -= (r.trainSpec.stats.braking - gradeForce * 0.35) * dt;
+    } else if (anyBrake) {
+      r.speed -= (brakeDecel - gradeForce * 0.35) * dt;
     } else {
       const drag = 1.4 + r.speed * r.speed * 0.0012;
       r.speed += (-drag + gradeForce * 0.45) * dt;
     }
 
     if (r.speed > maxSpeed) {
-      const decelRate = activeObs || r.bumpTimer > 0 ? 28 : 14;
-      r.speed = Math.max(maxSpeed, r.speed - decelRate * dt);
+      r.speed = Math.max(maxSpeed, r.speed - (activeObs || r.bumpTimer > 0 ? 28 : 14) * dt);
     }
     r.speed = Math.max(0, r.speed);
 
-    // Subtle suspension bounce scaled by speed & track condition
-    const speedRatio = Math.min(1.2, r.speed / 85);
-    r.suspensionBounce = speedRatio * (r.inHazard ? 1.0 : 0.42);
-
-    // Integrate distance & wheels
+    r.suspensionBounce = Math.min(1.2, r.speed / 85) * (r.inHazard ? 1.0 : 0.42);
     r.distance += r.speed * dt;
     r.wheelRotation += (r.speed / 0.52) * dt;
     r.topSpeed = Math.max(r.topSpeed, r.speed);
@@ -546,8 +567,8 @@ export function stepPhysics(
     }
   }
 
-  // 5. Optional station passenger stop challenges & announcements for player
-  if (sim && player && !player.finished) {
+  // Station stops & announcements
+  if (sim && player && !player.finished && !player.crashed) {
     for (const st of STATION_DEFS) {
       const stState = sim.stations[st.id];
       if (!stState) continue;
@@ -573,55 +594,84 @@ export function stepPhysics(
     }
   }
 
-  // 6. Road level crossing barrier & warning updates
-  if (sim) {
-    updateRoadCrossings(sim.crossings, racers, dt);
-  }
+  if (sim) updateRoadCrossings(sim.crossings, racers, dt);
 
-  // 7. Pairwise collision resolution
+  // Pairwise realistic collision severity & physical derailment calculation!
   for (let i = 0; i < racers.length; i++) {
     for (let j = i + 1; j < racers.length; j++) {
       const a = racers[i];
       const b = racers[j];
-      if (a.finished && b.finished) continue;
+      if ((a.finished && b.finished) || (a.crashed && b.crashed)) continue;
       const laneDiff = Math.abs(a.lanePosition - b.lanePosition);
       const distDiff = b.distance - a.distance;
       if (laneDiff < 0.72 && Math.abs(distDiff) < TRACK_CONFIG.trainLength * 0.92) {
         events.collisionPairs.push([a.id, b.id]);
         const trailer = distDiff >= 0 ? a : b;
         const leader = distDiff >= 0 ? b : a;
+        const relSpeedKmh = Math.abs(msToKmh(trailer.speed - leader.speed));
+
         if (Math.abs(a.lanePosition - b.lanePosition) < 0.55) {
           trailer.distance = Math.max(0, leader.distance - TRACK_CONFIG.trainLength * 0.93);
-          if (trailer.speed > leader.speed) trailer.speed = leader.speed * 0.9;
-          if (trailer.bumpTimer <= 0) {
-            trailer.collisions += 1;
-            trailer.bumpTimer = 0.55;
-          }
-        } else {
-          if (trailer.bumpTimer <= 0) {
-            trailer.collisions += 1;
-            trailer.bumpTimer = 0.35;
-          }
-          if (leader.bumpTimer <= 0) {
-            leader.collisions += 1;
-            leader.bumpTimer = 0.35;
+          if (trailer.speed > leader.speed) trailer.speed = leader.speed * 0.72;
+        }
+
+        if (trailer.bumpTimer <= 0) {
+          trailer.collisions += 1;
+          trailer.bumpTimer = 0.65;
+
+          const dmg = Math.min(100, Math.round(18 + relSpeedKmh * 0.68));
+          trailer.health = Math.max(0, trailer.health - dmg);
+
+          if (trailer.isPlayer && !trailer.crashed) {
+            const loc = getSegmentAt(trailer.distance).label;
+            if (trailer.health <= 0 || relSpeedKmh >= 95) {
+              triggerDerailment(trailer, 'critical');
+              events.crashReport = {
+                severity: 'critical',
+                reason: `High-speed rear collision with ${leader.name} (Δ ${Math.round(relSpeedKmh)} km/h)`,
+                location: loc,
+                distanceTravelled: Math.round(trailer.distance),
+                finalSpeedKmh: Math.round(msToKmh(trailer.speed)),
+                timeSurvived: raceTime,
+                rankBeforeCrash: trailer.rank,
+                totalRacers: racers.length,
+                derailed: true,
+              };
+            } else if (relSpeedKmh >= 58 || trailer.health <= 28) {
+              triggerDerailment(trailer, 'major');
+              events.crashReport = {
+                severity: 'major',
+                reason: `Major impact & derailment against ${leader.name}`,
+                location: loc,
+                distanceTravelled: Math.round(trailer.distance),
+                finalSpeedKmh: Math.round(msToKmh(trailer.speed)),
+                timeSurvived: raceTime,
+                rankBeforeCrash: trailer.rank,
+                totalRacers: racers.length,
+                derailed: true,
+              };
+            } else {
+              events.minorDamage = true;
+            }
           }
         }
       }
     }
   }
 
-  // 8. Race rankings
+  // Rank calculation (finished first, then active by distance, then crashed last)
   const sorted = [...racers].sort((a, b) => {
     if (a.finished && b.finished) return (a.finishTime ?? 0) - (b.finishTime ?? 0);
     if (a.finished) return -1;
     if (b.finished) return 1;
+    if (a.crashed && !b.crashed) return 1;
+    if (!a.crashed && b.crashed) return -1;
     return b.distance - a.distance;
   });
 
   sorted.forEach((r, idx) => {
     const newRank = idx + 1;
-    if (newRank < r.lastRank && r.distance > 120 && !r.finished) {
+    if (newRank < r.lastRank && r.distance > 120 && !r.finished && !r.crashed) {
       r.overtakes += r.lastRank - newRank;
     }
     r.lastRank = newRank;

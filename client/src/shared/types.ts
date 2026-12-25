@@ -4,12 +4,19 @@ export type CameraMode = 'close' | 'wide' | 'cabin' | 'front' | 'side' | 'elevat
 
 export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 
+export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'heavy_rain' | 'fog' | 'storm' | 'snow';
+
+export type TimeOfDay = 'morning' | 'afternoon' | 'sunset' | 'night';
+
+export type CrashSeverity = 'none' | 'minor' | 'major' | 'critical';
+
 export type RacePhase =
   | 'menu'
   | 'loading'
   | 'countdown'
   | 'racing'
   | 'paused'
+  | 'crashed'
   | 'finished';
 
 export type ZoneType = 'normal' | 'tunnel' | 'bridge' | 'station' | 'crossing';
@@ -29,8 +36,10 @@ export interface TrainStats {
   braking: number;
   /** Turnout tracking stability & lateral comfort multiplier (1.0 = baseline). */
   handling: number;
-  /** Stability factor reducing overspeed/curve wear & wobble (0..1). */
+  /** Stability factor reducing overspeed/curve wear & derailment risk (0..1). */
   stability: number;
+  /** Total articulated consist mass in metric tons (affects momentum & stopping distance). */
+  massTons: number;
 }
 
 export interface TrainLivery {
@@ -51,6 +60,27 @@ export interface TrainSpec {
   livery: TrainLivery;
 }
 
+export interface DerailCarOffset {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+
+export interface CrashReport {
+  severity: Exclude<CrashSeverity, 'none'>;
+  reason: string;
+  location: string;
+  distanceTravelled: number;
+  finalSpeedKmh: number;
+  timeSurvived: number;
+  rankBeforeCrash: number;
+  totalRacers: number;
+  derailed: boolean;
+}
+
 export interface TrackZone {
   start: number;
   end: number;
@@ -62,9 +92,7 @@ export interface TrackSegmentDef {
   id: string;
   start: number;
   end: number;
-  /** Active track lane indices (in 0..3 coordinate space so rails align naturally). */
   lanes: number[];
-  /** Base speed limit in km/h for this corridor section. */
   speedLimitKmh: number;
   label: string;
 }
@@ -79,11 +107,8 @@ export interface JunctionRoute {
 export interface JunctionDef {
   id: string;
   name: string;
-  /** Distance where driver receives approach warning and can pre-select switch direction. */
   approachStart: number;
-  /** Physical distance where animated turnout switch blades begin. */
   bladeStart: number;
-  /** Physical distance where the turnout finishes joining target track. */
   switchEnd: number;
   type: 'diverge' | 'converge';
   fromLanes: number[];
@@ -93,11 +118,8 @@ export interface JunctionDef {
 
 export interface JunctionState {
   id: string;
-  /** Currently lined route direction chosen by the player/signaller. */
   selectedDirection: SwitchDirection;
-  /** Animated blade interpolation (0 = straight/leftmost, 1 = alternate). */
   bladeAnim: number;
-  /** True once a train occupies the physical blades (interlocking prevents mid-train flipping). */
   locked: boolean;
 }
 
@@ -106,7 +128,6 @@ export interface SignalBlockDef {
   start: number;
   end: number;
   lane: number;
-  /** Distance of the physical signal post guarding entry to this block. */
   signalDistance: number;
 }
 
@@ -121,11 +142,8 @@ export interface SignalState {
 export interface StationDef {
   id: string;
   name: string;
-  /** Start of platform. */
   start: number;
-  /** End of platform. */
   end: number;
-  /** Active lanes at this station. */
   lanes: number[];
   speedLimitKmh: number;
   isStopChallenge: boolean;
@@ -150,7 +168,6 @@ export interface RoadCrossingDef {
 export interface RoadCrossingState {
   id: string;
   warningActive: boolean;
-  /** 0 = open (vertical), 1 = closed (horizontal). */
   barrierProgress: number;
   flashPhase: number;
   bellActive: boolean;
@@ -159,14 +176,10 @@ export interface RoadCrossingState {
 
 export interface TrackObstacle {
   id: string;
-  /** Longitudinal distance along track centerline in meters. */
   distance: number;
-  /** Track lane index (0..3). */
   lane: number;
-  /** Length of the maintenance/hazard zone in meters. */
   length: number;
   type: 'maintenance' | 'speed_limit';
-  /** Maximum recommended speed factor (0..1) inside this zone. */
   speedFactor: number;
 }
 
@@ -175,80 +188,58 @@ export interface RacerState {
   name: string;
   isPlayer: boolean;
   trainSpec: TrainSpec;
-  /** Distance traveled along the spline in meters. */
   distance: number;
-  /** Current forward speed in m/s. */
   speed: number;
-  /** Current continuous lane coordinate (0..3). */
   lanePosition: number;
-  /** Target discrete lane index (0..3). */
   targetLane: number;
-  /** Lane switch progress (0..1) when traversing a junction turnout. */
   switchProgress: number;
   switchFromLane: number;
   switchDuration: number;
-  /** True while physically traversing a junction turnout. */
   inJunctionId: string | null;
-  /** Boost energy reserve (0..100). */
   boostEnergy: number;
   isBoosting: boolean;
   boostActiveTime: number;
   isBraking: boolean;
-  /** Smooth throttle notch (0..1) for physics & cabin lever. */
+  emergencyBrake: boolean;
   throttleNotch: number;
-  /** Brake pipe pressure in BAR (5.0 = released, ~2.8 = emergency/full). */
   brakePressureBar: number;
-  /** Whether headlights are enabled. */
   headlightsOn: boolean;
-  /** Whether currently inside an obstacle / maintenance zone. */
+  /** Structural health / integrity (0..100). */
+  health: number;
+  crashed: boolean;
+  crashSeverity: CrashSeverity;
+  crashTimer: number;
+  derailOffsets: DerailCarOffset[];
   inHazard: boolean;
-  /** Slipstream draft strength (0..1). */
   draftAmount: number;
-  /** Current track elevation grade (dy/ds). */
   grade: number;
-  /** Current spline curvature (signed). */
   curvature: number;
-  /** Current effective speed limit (km/h). */
   speedLimitKmh: number;
-  /** True if exceeding active speed limit by > 8 km/h. */
   isOverspeed: boolean;
-  /** Current lateral roll angle in radians for realistic banking & leaning. */
   rollAngle: number;
-  /** Subtle cabin suspension vibration amplitude (0..1). */
   suspensionBounce: number;
-  /** Accumulated wheel rotation in radians. */
   wheelRotation: number;
-  /** Current race position (1..N). */
   rank: number;
-  /** Whether crossed finish line. */
   finished: boolean;
   finishTime: number | null;
   topSpeed: number;
   overtakes: number;
   collisions: number;
-  spadCount: number; // Signals Passed At Danger (Red)
+  spadCount: number;
   stationStops: number;
-  /** Brief speed bump/hit stun timer after clipping another train or SPAD. */
   bumpTimer: number;
-  /** Cooldown preventing repeated SPAD triggers for the same signal. */
   lastSpadBlockId: string | null;
-  /** AI decision timer. */
   aiDecisionTimer: number;
   aiThrottle: number;
   aiBoost: boolean;
-  /** Current track zone. */
   zone: ZoneType;
   lastRank: number;
   hazardAhead: boolean;
   hazardAheadDist: number | null;
-  /** Pre-selected junction switch direction requested by this train. */
   pendingJunctionDir: SwitchDirection;
-  /** Last signal aspect encountered directly ahead. */
   upcomingSignalAspect: SignalAspect;
   upcomingSignalDist: number | null;
-  /** Computed braking stopping distance in meters at current speed. */
   stoppingDistance: number;
-  /** True when stopping distance exceeds distance to a RED signal. */
   brakeWarning: boolean;
 }
 
@@ -265,6 +256,7 @@ export interface MinimapRacer {
   z: number;
   isPlayer: boolean;
   rank: number;
+  crashed?: boolean;
 }
 
 export interface RacerHudEntry {
@@ -278,6 +270,7 @@ export interface RacerHudEntry {
   gapMeters: number;
   speedKmh: number;
   finished: boolean;
+  crashed: boolean;
   finishTime: number | null;
   topSpeedKmh: number;
   overtakes: number;
@@ -302,7 +295,7 @@ export interface HudStationInfo {
   distance: number;
   isInside: boolean;
   stopCompleted: boolean;
-  stoppedProgress: number; // 0..1
+  stoppedProgress: number;
   speedLimitKmh: number;
 }
 
@@ -316,19 +309,24 @@ export interface HudSnapshot {
   phase: RacePhase;
   mode: GameModeId;
   difficulty: DifficultyLevel;
+  weather: WeatherType;
+  timeOfDay: TimeOfDay;
   countdownValue: number;
   raceTime: number;
   speedKmh: number;
   maxSpeedKmh: number;
   speedLimitKmh: number;
   isOverspeed: boolean;
+  health: number;
+  crashReport: CrashReport | null;
   boostEnergy: number;
   isBoosting: boolean;
   isBraking: boolean;
+  emergencyBrake: boolean;
   throttleNotch: number;
   brakePressureBar: number;
   headlightsOn: boolean;
-  trainStatus: 'STOPPED' | 'ACCEL' | 'CRUISE' | 'BRAKING' | 'BOOST' | 'SPAD PENALTY';
+  trainStatus: 'STOPPED' | 'ACCEL' | 'CRUISE' | 'BRAKING' | 'EMERG BRAKE' | 'BOOST' | 'SPAD PENALTY' | 'DERAILED';
   inHazard: boolean;
   hazardAhead: boolean;
   hazardAheadDist: number | null;
@@ -348,7 +346,6 @@ export interface HudSnapshot {
   minimapRacers: MinimapRacer[];
   checkpointIndex: number;
   totalCheckpoints: number;
-  /** Simulation telemetry */
   upcomingSignal: SignalAspect;
   upcomingSignalDist: number | null;
   stoppingDistance: number;
@@ -358,7 +355,6 @@ export interface HudSnapshot {
   upcomingJunction: HudJunctionInfo | null;
   upcomingStation: HudStationInfo | null;
   upcomingCrossing: HudCrossingInfo | null;
-  /** Player notification banner (e.g. "OVERTAKE!", "TUNNEL", "STOP BONUS"). */
   callout: { text: string; tone: 'neutral' | 'accent' | 'warning' } | null;
 }
 
@@ -373,6 +369,8 @@ export interface AudioSettings {
 export interface GameSettings {
   graphics: GraphicsQuality;
   difficulty: DifficultyLevel;
+  weather: WeatherType;
+  timeOfDay: TimeOfDay;
   selectedTrainId: string;
   playerName: string;
   audio: AudioSettings;
@@ -381,6 +379,7 @@ export interface GameSettings {
 export interface InputState {
   accelerate: boolean;
   brake: boolean;
+  emergencyBrake: boolean;
   leftPressed: boolean;
   rightPressed: boolean;
   boost: boolean;
@@ -419,11 +418,22 @@ export interface MultiplayerPlayerSlot {
   isHost: boolean;
 }
 
+export interface MultiplayerCrashSync {
+  socketId: string;
+  severity: CrashSeverity;
+  distance: number;
+  reason: string;
+  eliminated: boolean;
+}
+
 export interface NetworkRailwaySnapshot {
   tick: number;
+  weather: WeatherType;
+  timeOfDay: TimeOfDay;
   junctions: Record<string, { selectedDirection: SwitchDirection; locked: boolean }>;
   signals: Array<{ blockId: string; aspect: SignalAspect; occupied: boolean }>;
   crossings: Array<{ id: string; warningActive: boolean; barrierProgress: number }>;
+  crashes: MultiplayerCrashSync[];
 }
 
 export interface MultiplayerRoomState {

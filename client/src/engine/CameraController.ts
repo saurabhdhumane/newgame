@@ -184,4 +184,32 @@ export class CameraController {
       camera.updateProjectionMatrix();
     }
   }
+
+  public updateCrashCamera(
+    camera: THREE.PerspectiveCamera,
+    track: TrackSystem,
+    player: RacerState,
+    crashTime: number,
+    dt: number,
+  ): void {
+    const smp = track.sampleTrack(player.distance);
+    const lat = getLaneOffsetX(player.lanePosition);
+    const center = smp.position.clone().addScaledVector(smp.right, lat).add(new THREE.Vector3(0, 2.2, 0));
+
+    const angle = 0.7 + crashTime * 0.28;
+    const radius = 34;
+    const shake = Math.max(0, 1 - crashTime * 1.4) * 0.85;
+    const targetPos = center
+      .clone()
+      .addScaledVector(smp.right, Math.sin(angle) * radius + (Math.random() - 0.5) * shake)
+      .addScaledVector(smp.tangent, Math.cos(angle) * 28 + (Math.random() - 0.5) * shake)
+      .add(new THREE.Vector3(0, 10.5, 0));
+
+    this.currentPos.lerp(targetPos, 1 - Math.exp(-dt * 4.0));
+    this.currentLook.lerp(center, 1 - Math.exp(-dt * 5.0));
+    camera.position.copy(this.currentPos);
+    camera.lookAt(this.currentLook);
+    camera.fov = 52;
+    camera.updateProjectionMatrix();
+  }
 }

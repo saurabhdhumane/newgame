@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
-import { GRAPHICS_PRESETS } from '../shared/constants';
-import type { GameSettings, GraphicsQuality } from '../shared/types';
+import { GRAPHICS_PRESETS, TIME_OF_DAY_LABELS, WEATHER_LABELS } from '../shared/constants';
+import type { GameSettings, GraphicsQuality, TimeOfDay, WeatherType } from '../shared/types';
 
 interface SettingsModalProps {
   settings: GameSettings;
@@ -9,6 +9,8 @@ interface SettingsModalProps {
 }
 
 const QUALITIES: GraphicsQuality[] = ['low', 'medium', 'high', 'ultra'];
+const TIMES: TimeOfDay[] = ['morning', 'afternoon', 'sunset', 'night'];
+const WEATHERS: WeatherType[] = ['clear', 'cloudy', 'rain', 'heavy_rain', 'fog', 'storm', 'snow'];
 
 export function SettingsModal({ settings, onChange, onClose }: SettingsModalProps) {
   const updateAudio = (key: keyof GameSettings['audio'], val: number | boolean) => {
@@ -23,11 +25,11 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Settings">
-      <div className="modal-card">
+      <div className="modal-card wide">
         <div className="modal-header">
           <div>
             <h2 className="modal-title">Settings</h2>
-            <p className="modal-subtitle">Tune visuals, driver callsign, and independent audio channels.</p>
+            <p className="modal-subtitle">Tune visuals, weather, time of day, and audio channels.</p>
           </div>
           <button type="button" className="close-btn" onClick={onClose} aria-label="Close settings">
             <X size={18} />
@@ -61,6 +63,45 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
                   onClick={() => onChange({ ...settings, graphics: q })}
                 >
                   {GRAPHICS_PRESETS[q].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="control-group-label">
+              <span>Time of Day</span>
+              <span>{TIME_OF_DAY_LABELS[settings.timeOfDay]}</span>
+            </div>
+            <div className="segment-row">
+              {TIMES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`segment-btn ${settings.timeOfDay === t ? 'active' : ''}`}
+                  onClick={() => onChange({ ...settings, timeOfDay: t })}
+                >
+                  {TIME_OF_DAY_LABELS[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="control-group-label">
+              <span>Weather</span>
+              <span>{WEATHER_LABELS[settings.weather]}</span>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {WEATHERS.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  className={`segment-btn ${settings.weather === w ? 'active' : ''}`}
+                  style={{ flex: '1 0 22%' }}
+                  onClick={() => onChange({ ...settings, weather: w })}
+                >
+                  {WEATHER_LABELS[w]}
                 </button>
               ))}
             </div>

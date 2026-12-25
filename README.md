@@ -2,34 +2,38 @@
 
 A high-speed 3D railway racing game built with **React**, **TypeScript**, **Three.js (WebGL)**, and **Web Audio API**.
 
-## Realistic Train Simulation Features
+## Ultra Realistic Graphics & Simulation Features
 
 ### Implemented
-- **Dynamic Railway Network (`4.2 km` Mountain Express Corridor)**
-  - Track count transitions naturally: **4 → 2 → 3 → 2 → 4 → 2 → 4 tracks** with tapered ballast beds and continuous connected rails/sleepers
-  - **6 physical railway junctions (`J1–J6`)** with S-curve turnout rails, animated orange switch blades, overhead chevron indicators, and route interlocking (switching is only allowed when approaching a junction with a valid alternate route!)
-- **4-Aspect Block Occupancy Signalling (`GREEN / DOUBLE_YELLOW / YELLOW / RED`)**
-  - Real per-block occupancy tracking across all active lanes
-  - Physical colour-light signal masts, HUD signal head, live stopping-distance calculation, braking warnings, cab AWS chimes, and **SPAD (Signal Passed At Danger)** penalties
-- **Passenger Stations & Optional Stop Challenges**
-  - **Summit Village** and **Cascade Valley** stations with concrete platforms, canopy roofs, benches, station buildings, clocks, digital name boards, and waiting passengers
-  - Approach speed restrictions, arrival chimes, and a **+100% Boost Stop Bonus** for halting smoothly at a platform
-- **Active Road Railway Crossings**
-  - **Ironspine Rd Crossing** and **Valley Highway Crossing** with ETA-triggered flashing red lights, warning bells, animated crossing barriers swinging down before arrival and reopening after clearance, and stopped traffic (cars, buses, trucks)
-- **3D First-Person Driver Cabin (`C`)**
-  - Contoured desk console, live canvas speedometer/limit/brake-pipe pressure gauge, animated throttle lever, illuminated cab-signal lamps, headlight indicator (`L`), A-pillars, and dual moving windshield wipers
-- **6 Intelligent Distance-Based Camera Modes (`C`)**
-  - **Close Chase**, **Wide Cinematic** (auto-zooms on speed/turns/junctions/bridges), **Driver Cabin**, **Nose Cam**, **Side Track**, and **Elevated Overview**
-- **Procedural Web Audio Engine**
-  - Traction motor hum, rhythmic rail-joint clacks, tunnel acoustics, cabin soundproofing, air brake hiss, switch blade clunk, switch-locked buzz, AWS signal chime, crossing bell, station chime, express horn (`H`), countdown tones, and finish fanfare
-- **Articulated PBR Trains & Physics**
-  - 4 playable 3-car articulated consists (**Hayabusa V9**, **Apex Eurostar**, **Obsidian Rail GT**, **Glacier Express**) with curve cant/banking, suspension bounce, rotating wheelsets, headlight beam toggle (`L`), slipstream drafting, turbo boost, and intelligent AI routing
+- **Long-Distance Chunked Railway World (`6.0 km` Mountain Express Corridor)**
+  - Track count transitions naturally: **4 → 2 → 3 → 2 → 4 → 2 → 4 → 2 → 4 tracks** with tapered ballast beds and continuous connected rails/sleepers
+  - **Chunk-based streaming (`500m` chunks)** keeping nearby scenery active and culling far chunks automatically for smooth Chrome frame rates
+  - **8 physical railway junctions (`J1–J8`)** with S-curve turnout rails, animated orange switch blades, overhead chevron indicators, and route interlocking
+- **Multi-Species Wind-Animated Vegetation & Alpine World**
+  - Textured 3-tier **Alpine Spruce/Pine**, branching **Broadleaf Forest Oaks**, slender **Woodland Cypresses**, bushes/shrubs, grass & wildflower tufts, and stratified granite boulders
+  - Perimeter wooden fencing, electric utility poles, trackside speed-limit boards, junction signal towers, **alpine village chalets** with terracotta roofs, and soaring birds
+- **Dynamic Weather & Time-of-Day System**
+  - **Morning, Afternoon, Sunset, and Night** lighting with procedural sky gradients and **PMREM** metallic reflections
+  - **Clear, Cloudy, Rain, Heavy Rain, Fog, Storm, and Snow** with falling precipitation particles, thunder lightning flashes, **wet reflective rails/ballast**, and real **adhesion grip physics** affecting stopping distances
+- **Detailed Articulated PBR Trains & Crash/Derailment System**
+  - 3-car articulated consists with passenger sliding doors, grab handrails, underbody air compressor tanks, automatic couplers, rotating bogie wheelsets, headlights (`L`), brake lights, and pantograph
+  - Train **mass & momentum (`355–465t`)**, **Emergency Brake (`E`/`B`)**, structural integrity (`HP`), and **3-tier crash mechanics (Minor / Major / Critical)** with carriage jackknifing, smoke/sparks, cinematic crash camera, and **GAME OVER** screen
+- **4-Aspect Block Signals, 3 Stations & 3 Active Road Crossings**
+  - Real occupancy-driven `GREEN / DOUBLE_YELLOW / YELLOW / RED` signals, stopping-distance alerts, cab AWS chimes, and **SPAD** penalties
+  - **Summit Village**, **Cascade Valley**, and **Highland Pass** stations with platforms, canopies, buildings, clocks, benches, waiting passengers, and **+100% Boost** stop bonuses
+  - 3 active road crossings with ETA-triggered flashing lights, bells, animated inward-swinging barriers, and stopped road traffic
+- **3D First-Person Driver Cabin & 6-Mode Smart Camera (`C`)**
+  - Live canvas speedometer/limit/brake-pipe pressure gauge, animated throttle lever, illuminated cab-signal lamps, headlight indicator, A-pillars, and dual wipers
+  - **Close Chase**, **Wide Cinematic**, **Driver Cabin**, **Nose Cam**, **Side Track**, **Elevated Overview**, plus **Cinematic Crash Camera**
+- **Spatial Procedural Web Audio Engine**
+  - Motor hum, rail-joint clacks, tunnel acoustics, cabin soundproofing, air brakes, emergency brake air dump, switch clunk/buzz, AWS signal chime, crossing bells, station chimes, thunder rumbles, and catastrophic metal/glass crash synthesis
 
 ## Controls
 | Action | Desktop | Mobile |
 | --- | --- | --- |
 | Accelerate | `W` / `Up Arrow` | `GAS` button |
 | Brake | `S` / `Down Arrow` | `BRAKE` button |
+| Emergency Brake | `E` / `B` | — |
 | Switch Route @ Junction | `A` / `D` or `Left` / `Right` | `SW L` / `SW R` buttons |
 | Turbo Boost | `Space` | `BOOST` button |
 | Cycle Camera (6 Modes) | `C` | Camera button |

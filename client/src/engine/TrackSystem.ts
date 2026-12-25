@@ -127,6 +127,8 @@ export class TrackSystem {
   private readonly signalMeshes: SignalMeshRef[] = [];
   private readonly junctionMeshes: JunctionMeshRef[] = [];
   private readonly crossingMeshes: CrossingMeshRef[] = [];
+  private railMaterials: THREE.MeshStandardMaterial[] = [];
+  private ballastMaterial: THREE.MeshStandardMaterial | null = null;
 
   constructor(textures: TextureBundle) {
     this.buildSamples();
@@ -420,6 +422,7 @@ export class TrackSystem {
       roughness: 0.94,
       metalness: 0.04,
     });
+    this.ballastMaterial = mat;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     this.group.add(mesh);
@@ -431,6 +434,7 @@ export class TrackSystem {
       metalness: 0.88,
       roughness: 0.24,
     });
+    this.railMaterials.push(railMat);
     const halfGauge = TRACK_CONFIG.railGauge / 2;
 
     // Continuous rails strictly along active lanes of each segment
@@ -1192,6 +1196,18 @@ export class TrackSystem {
         cRef.lightLeft.color.setHex(0x281212);
         cRef.lightRight.color.setHex(0x281212);
       }
+    }
+  }
+
+  /** Adjusts steel rail & ballast roughness/metalness to simulate wet reflective track in rain/storms. */
+  public setWetSurface(isWet: boolean): void {
+    for (const m of this.railMaterials) {
+      m.roughness = isWet ? 0.08 : 0.24;
+      m.metalness = isWet ? 0.96 : 0.88;
+    }
+    if (this.ballastMaterial) {
+      this.ballastMaterial.roughness = isWet ? 0.48 : 0.94;
+      this.ballastMaterial.color.setHex(isWet ? 0x9aa2aa : 0xffffff);
     }
   }
 }

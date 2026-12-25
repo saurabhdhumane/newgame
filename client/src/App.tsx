@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Home, Play, RotateCcw, Settings, X } from 'lucide-react';
+import { GameOverOverlay } from './components/GameOverOverlay';
 import { MainMenu } from './components/MainMenu';
 import { RacingHud } from './components/RacingHud';
 import { ResultsOverlay } from './components/ResultsOverlay';
@@ -18,6 +19,8 @@ import type {
 const DEFAULT_SETTINGS: GameSettings = {
   graphics: 'high',
   difficulty: 'medium',
+  weather: 'clear',
+  timeOfDay: 'afternoon',
   selectedTrainId: TRAIN_ROSTER[0].id,
   playerName: 'Express Driver',
   audio: {
@@ -149,6 +152,14 @@ export function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {hud && phase === 'crashed' && hud.crashReport && (
+        <GameOverOverlay
+          report={hud.crashReport}
+          onRestart={() => engineRef.current?.restartRace()}
+          onMenu={() => engineRef.current?.returnToMenu()}
+        />
       )}
 
       {hud && phase === 'finished' && (

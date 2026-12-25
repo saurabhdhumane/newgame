@@ -245,11 +245,21 @@ export function RacingHud({
               </div>
               <div className="boost-row">
                 <div className="boost-label">
-                  <span>PIPE {hud.brakePressureBar.toFixed(1)} BAR · BOOST [SPC]</span>
-                  <span>{hud.boostEnergy}%</span>
+                  <span>PIPE {hud.brakePressureBar.toFixed(1)} BAR · HP {hud.health}%</span>
+                  <span>BOOST {hud.boostEnergy}%</span>
                 </div>
                 <div className="boost-track">
                   <div className="boost-fill" style={{ width: `${hud.boostEnergy}%` }} />
+                </div>
+                <div className="boost-track" style={{ height: 4, marginTop: 2 }}>
+                  <div
+                    style={{
+                      width: `${hud.health}%`,
+                      height: '100%',
+                      background: hud.health > 60 ? '#26b879' : hud.health > 30 ? '#f4a22c' : '#d63d30',
+                      transition: 'width 0.15s ease',
+                    }}
+                  />
                 </div>
               </div>
             </div>

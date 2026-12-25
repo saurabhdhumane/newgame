@@ -247,9 +247,36 @@ export function buildTrainVisual(
       winPlane.position.set(side * (CAR_WIDTH * 0.5 + 0.095), 2.86, 0);
       winPlane.rotation.y = side === 1 ? Math.PI / 2 : -Math.PI / 2;
       car.add(winPlane);
+
+      // Passenger sliding doors with recessed frames & vertical grab handrails
+      const doorMat = new THREE.MeshStandardMaterial({ color: spec.livery.secondary, metalness: 0.45, roughness: 0.32 });
+      const railHandleMat = new THREE.MeshStandardMaterial({ color: 0xd9e2ec, metalness: 0.9, roughness: 0.2 });
+      for (const dz of [-len * 0.34, len * 0.34]) {
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.05, 1.05), doorMat);
+        door.position.set(side * (CAR_WIDTH * 0.5 + 0.08), 2.18, dz);
+        car.add(door);
+        const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.48), glassMat);
+        doorGlass.position.set(side * (CAR_WIDTH * 0.5 + 0.09), 2.68, dz);
+        car.add(doorGlass);
+        const handrail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.95, 6), railHandleMat);
+        handrail.position.set(side * (CAR_WIDTH * 0.5 + 0.14), 1.95, dz + (dz < 0 ? 0.62 : -0.62));
+        car.add(handrail);
+      }
     }
 
-    // Articulated accordion gangway bellows between cars
+    // Underbody air compressor tanks & inverter bays
+    const tankGeo = new THREE.CylinderGeometry(0.28, 0.28, 1.6, 10);
+    tankGeo.rotateX(Math.PI / 2);
+    for (const tx of [-0.95, 0.95]) {
+      const tank = new THREE.Mesh(tankGeo, skirtMat);
+      tank.position.set(tx, 0.88, 0);
+      car.add(tank);
+    }
+    const inverterBox = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 2.4), skirtMat);
+    inverterBox.position.set(0, 0.82, 0);
+    car.add(inverterBox);
+
+    // Articulated accordion gangway bellows + heavy steel automatic coupler between cars
     if (!isTail) {
       const bellows = new THREE.Mesh(
         new THREE.BoxGeometry(CAR_WIDTH * 0.72, CAR_HEIGHT * 0.82, CAR_GAP + 0.3),
@@ -257,6 +284,9 @@ export function buildTrainVisual(
       );
       bellows.position.set(0, CAR_BODY_BASE_Y + CAR_HEIGHT * 0.46, len * 0.5 + CAR_GAP * 0.5);
       car.add(bellows);
+      const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, CAR_GAP + 0.8), axleMat);
+      coupler.position.set(0, 0.96, len * 0.5 + CAR_GAP * 0.5);
+      car.add(coupler);
     }
 
     // Dual bogies with rotating wheelsets

@@ -12,6 +12,7 @@ import {
 } from '../shared/constants';
 import type {
   CameraMode,
+  CrashReport,
   GameModeId,
   GameSettings,
   HudCrossingInfo,
@@ -47,8 +48,9 @@ import {
 } from './RailNetwork';
 import { TrackSystem } from './TrackSystem';
 import { CAR_FOLLOW_OFFSETS, buildTrainVisual, type TrainVisual } from './TrainBuilder';
+import { WeatherSystem } from './WeatherSystem';
 
-interface SparkParticle {
+interface Particle {
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
   life: number;
@@ -65,6 +67,7 @@ export class GameEngine {
   private readonly textures: TextureBundle;
   private track: TrackSystem;
   private env: EnvironmentBuilder;
+  private weatherSys: WeatherSystem;
   private readonly cameraCtrl = new CameraController();
   private readonly audio: AudioEngine;
 
@@ -77,10 +80,12 @@ export class GameEngine {
   private stations: Record<string, StationState> = createInitialStationStates();
   private crossings: Record<string, RoadCrossingState> = createInitialCrossingStates();
   private latestSignals: SignalState[] = [];
+  private activeCrashReport: CrashReport | null = null;
 
   private trainVisuals = new Map<string, TrainVisual>();
-  private sparks: SparkParticle[] = [];
-  private sparkGroup = new THREE.Group();
+  private sparks: Particle[] = [];
+  private smoke: Particle[] = [];
+  private particleGroup = new THREE.Group();
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -129,8 +134,7 @@ export class GameEngine {
     container.appendChild(this.renderer.domElement);
 
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.25, 1900);
-    // Attach first-person 3D driver cabin directly to camera rig (shown only in 'cabin' view)
+    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.25, 2200);
     this.cabin = buildDriverCabin();
     this.camera.add(this.cabin.group);
     this.scene.add(this.camera);
@@ -139,18 +143,27 @@ export class GameEngine {
     this.track = new TrackSystem(this.textures);
     this.scene.add(this.track.group);
 
-    this.env = new EnvironmentBuilder(this.scene, this.track, this.textures, initialSettings.graphics);
+    this.env = new EnvironmentBuilder(this.track, this.textures, initialSettings.graphics);
     this.scene.add(this.env.group);
 
-    this.scene.add(this.sparkGroup);
-    this.initSparkPool();
+    this.weatherSys = new WeatherSystem(
+      this.scene,
+      this.renderer,
+      this.env.sunLight,
+      this.env.hemiLight,
+      initialSettings.graphics,
+    );
+    this.weatherSys.apply(initialSettings.weather, initialSettings.timeOfDay, initialSettings.graphics);
+    this.track.setWetSurface(this.weatherSys.isWet());
+
+    this.scene.add(this.particleGroup);
+    this.initParticlePools();
 
     this.setupRacers('singleplayer');
     this.syncTrainMeshes();
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
-
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
@@ -164,32 +177,59 @@ export class GameEngine {
     return this.track.minimapPoints;
   }
 
-  private initSparkPool(): void {
-    const geo = new THREE.BoxGeometry(0.16, 0.16, 0.72);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffc14d });
-    for (let i = 0; i < 48; i++) {
-      const mesh = new THREE.Mesh(geo, mat);
+  private initParticlePools(): void {
+    const sparkGeo = new THREE.BoxGeometry(0.18, 0.18, 0.78);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffc14d });
+    for (let i = 0; i < 64; i++) {
+      const mesh = new THREE.Mesh(sparkGeo, sparkMat);
       mesh.visible = false;
-      this.sparkGroup.add(mesh);
-      this.sparks.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 0.4 });
+      this.particleGroup.add(mesh);
+      this.sparks.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 0.45 });
+    }
+
+    const smokeGeo = new THREE.DodecahedronGeometry(1.1, 0);
+    const smokeMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4046,
+      roughness: 0.98,
+      transparent: true,
+      opacity: 0.65,
+    });
+    for (let i = 0; i < 36; i++) {
+      const mesh = new THREE.Mesh(smokeGeo, smokeMat);
+      mesh.visible = false;
+      this.particleGroup.add(mesh);
+      this.smoke.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 1.8 });
     }
   }
 
   private spawnSparks(worldPos: THREE.Vector3, count = 8): void {
-    let spawned = 0;
+    let n = 0;
     for (const p of this.sparks) {
       if (p.life > 0) continue;
       p.mesh.position.copy(worldPos);
-      p.vel.set((Math.random() - 0.5) * 14, 2.5 + Math.random() * 8, (Math.random() - 0.5) * 14);
-      p.maxLife = 0.25 + Math.random() * 0.25;
+      p.vel.set((Math.random() - 0.5) * 18, 3 + Math.random() * 10, (Math.random() - 0.5) * 18);
+      p.maxLife = 0.3 + Math.random() * 0.3;
       p.life = p.maxLife;
       p.mesh.visible = true;
-      spawned++;
-      if (spawned >= count) break;
+      if (++n >= count) break;
     }
   }
 
-  private updateSparks(dt: number): void {
+  private spawnSmoke(worldPos: THREE.Vector3, count = 2): void {
+    let n = 0;
+    for (const p of this.smoke) {
+      if (p.life > 0) continue;
+      p.mesh.position.copy(worldPos).add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.8, (Math.random() - 0.5) * 2));
+      p.vel.set((Math.random() - 0.5) * 2.4, 3.6 + Math.random() * 3.2, (Math.random() - 0.5) * 2.4);
+      p.maxLife = 1.4 + Math.random() * 0.9;
+      p.life = p.maxLife;
+      p.mesh.visible = true;
+      p.mesh.scale.setScalar(0.6);
+      if (++n >= count) break;
+    }
+  }
+
+  private updateParticles(dt: number): void {
     for (const p of this.sparks) {
       if (p.life <= 0) continue;
       p.life -= dt;
@@ -201,12 +241,21 @@ export class GameEngine {
       p.mesh.position.addScaledVector(p.vel, dt);
       p.mesh.scale.setScalar(p.life / p.maxLife);
     }
+    for (const p of this.smoke) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.mesh.visible = false;
+        continue;
+      }
+      p.mesh.position.addScaledVector(p.vel, dt);
+      const t = 1 - p.life / p.maxLife;
+      p.mesh.scale.setScalar(0.6 + t * 2.8);
+    }
   }
 
   private clearTrainMeshes(): void {
-    for (const vis of this.trainVisuals.values()) {
-      this.scene.remove(vis.root);
-    }
+    for (const vis of this.trainVisuals.values()) this.scene.remove(vis.root);
     this.trainVisuals.clear();
   }
 
@@ -219,6 +268,7 @@ export class GameEngine {
     this.stations = createInitialStationStates();
     this.crossings = createInitialCrossingStates();
     this.latestSignals = evaluateBlockSignals(this.racers);
+    this.activeCrashReport = null;
 
     for (const r of this.racers) {
       const visual = buildTrainVisual(r.trainSpec, this.textures, r.isPlayer);
@@ -315,6 +365,7 @@ export class GameEngine {
 
   public updateSettings(next: GameSettings): void {
     const graphicsChanged = next.graphics !== this.settings.graphics;
+    const weatherChanged = next.weather !== this.settings.weather || next.timeOfDay !== this.settings.timeOfDay;
     const trainChanged = next.selectedTrainId !== this.settings.selectedTrainId;
     this.settings = next;
     this.audio.updateSettings(next.audio);
@@ -324,8 +375,15 @@ export class GameEngine {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
       this.renderer.shadowMap.enabled = preset.shadows;
       this.scene.remove(this.env.group);
-      this.env = new EnvironmentBuilder(this.scene, this.track, this.textures, next.graphics);
+      this.env = new EnvironmentBuilder(this.track, this.textures, next.graphics);
       this.scene.add(this.env.group);
+      this.weatherSys.dispose();
+      this.weatherSys = new WeatherSystem(this.scene, this.renderer, this.env.sunLight, this.env.hemiLight, next.graphics);
+      this.weatherSys.apply(next.weather, next.timeOfDay, next.graphics);
+      this.track.setWetSurface(this.weatherSys.isWet());
+    } else if (weatherChanged) {
+      this.weatherSys.apply(next.weather, next.timeOfDay, next.graphics);
+      this.track.setWetSurface(this.weatherSys.isWet());
     }
 
     if (trainChanged && this.phase === 'menu') {
@@ -369,7 +427,6 @@ export class GameEngine {
     }
     if (e.repeat) return;
     if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
-
     this.keysDown.add(code);
 
     if (code === 'Escape' && (this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'paused')) {
@@ -394,7 +451,7 @@ export class GameEngine {
     if ((code === 'KeyD' || code === 'ArrowRight') && (this.phase === 'racing' || this.phase === 'countdown')) {
       this.queuedRight = true;
     }
-    if (code === 'KeyR' && this.phase === 'finished') {
+    if (code === 'KeyR' && (this.phase === 'finished' || this.phase === 'crashed')) {
       this.restartRace();
     }
   };
@@ -412,6 +469,7 @@ export class GameEngine {
     const input: InputState = {
       accelerate: this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') || Boolean(this.touchInput.accelerate),
       brake: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') || Boolean(this.touchInput.brake),
+      emergencyBrake: this.keysDown.has('KeyE') || this.keysDown.has('KeyB') || Boolean(this.touchInput.emergencyBrake),
       leftPressed: this.queuedLeft,
       rightPressed: this.queuedRight,
       boost: this.keysDown.has('Space') || Boolean(this.touchInput.boost),
@@ -426,28 +484,44 @@ export class GameEngine {
   }
 
   private syncTrainMeshes(): void {
+    const isNightOrTunnel = (zone: ZoneType) => zone === 'tunnel' || this.weatherSys.isNight();
     for (const r of this.racers) {
       const vis = this.trainVisuals.get(r.id);
       if (!vis) continue;
 
       const lat = getLaneOffsetX(r.lanePosition);
+      const derailScale = r.crashed ? Math.min(1, r.crashTimer * 2.2) : 0;
+
       vis.cars.forEach((car, carIdx) => {
         const carS = r.distance - CAR_FOLLOW_OFFSETS[carIdx];
         const smp = this.track.sampleTrack(carS);
-        const pos = smp.position.clone().addScaledVector(smp.right, lat);
+        const dOff = r.derailOffsets[carIdx];
+        const pos = smp.position.clone().addScaledVector(smp.right, lat + dOff.x * derailScale);
+        pos.y += dOff.y * derailScale;
+        pos.addScaledVector(smp.tangent, dOff.z * derailScale);
         car.position.copy(pos);
-        const orient = this.track.getOrientationMatrix(smp, r.rollAngle);
+
+        const orient = this.track.getOrientationMatrix(smp, r.rollAngle + dOff.roll * derailScale);
         car.quaternion.setFromRotationMatrix(orient);
+        if (derailScale > 0) {
+          car.rotateY(dOff.yaw * derailScale);
+          car.rotateX(dOff.pitch * derailScale);
+        }
       });
 
-      vis.updateEffects(r.wheelRotation, r.isBoosting, r.isBraking, r.zone === 'tunnel', r.headlightsOn);
+      vis.updateEffects(
+        r.wheelRotation,
+        r.isBoosting,
+        r.isBraking || r.emergencyBrake,
+        isNightOrTunnel(r.zone),
+        r.headlightsOn,
+      );
     }
   }
 
   private isCrossingBellNear(distance: number): boolean {
     const c = getUpcomingCrossing(distance, 180);
-    if (!c) return false;
-    return Boolean(this.crossings[c.crossing.id]?.bellActive);
+    return c ? Boolean(this.crossings[c.crossing.id]?.bellActive) : false;
   }
 
   private loop = (timestamp: number): void => {
@@ -466,25 +540,29 @@ export class GameEngine {
 
     this.beaconPulseTime += dt;
     const beaconBright = 0.65 + Math.sin(this.beaconPulseTime * 8) * 0.35;
-    for (const b of this.track.hazardBeacons) {
-      b.scale.setScalar(0.88 + beaconBright * 0.25);
-    }
-
+    for (const b of this.track.hazardBeacons) b.scale.setScalar(0.88 + beaconBright * 0.25);
     if (this.callout) {
       this.callout.ttl -= dt;
       if (this.callout.ttl <= 0) this.callout = null;
     }
 
     const player = this.racers.find((r) => r.isPlayer);
+    const playerDist = player?.distance ?? 0;
+    const wind = this.weatherSys.getWindIntensity();
     const inCabinView = this.cameraMode === 'cabin' && (this.phase === 'countdown' || this.phase === 'racing');
 
+    // Thunder lightning trigger
+    if (this.weatherSys.update(this.camera.position, dt)) {
+      this.audio.playThunder();
+    }
+
     if (this.phase === 'menu') {
-      this.env.update(dt);
+      this.env.update(0, wind, dt);
       this.cameraCtrl.updateMenuOrbit(this.camera, this.track, dt);
       this.cabin.group.visible = false;
       this.audio.updateRunningAudio(0, false, false, false, 'normal', false, false, dt);
     } else if (this.phase === 'countdown') {
-      this.env.update(dt);
+      this.env.update(playerDist, wind, dt);
       this.countdownTimer -= dt;
       const ceilVal = Math.max(0, Math.ceil(this.countdownTimer));
       if (ceilVal < this.lastCountdownInt && ceilVal >= 0) {
@@ -503,9 +581,14 @@ export class GameEngine {
       }
       this.audio.updateRunningAudio(8, false, false, true, 'normal', inCabinView, false, dt);
     } else if (this.phase === 'racing') {
-      this.env.update(dt);
+      this.env.update(playerDist, wind, dt);
       this.accumulator += dt;
-      const sim = { junctions: this.junctions, stations: this.stations, crossings: this.crossings };
+      const sim = {
+        junctions: this.junctions,
+        stations: this.stations,
+        crossings: this.crossings,
+        weather: this.settings.weather,
+      };
 
       while (this.accumulator >= TRACK_CONFIG.physicsStep) {
         this.raceTime += TRACK_CONFIG.physicsStep;
@@ -536,9 +619,11 @@ export class GameEngine {
         if (events.lightsToggled && player) {
           this.showCallout(`HEADLIGHTS ${player.headlightsOn ? 'ON' : 'OFF'}`, 'neutral', 1.2);
         }
-        if (events.restrictiveSignalWarning) {
-          this.audio.playSignalWarning();
+        if (events.emergencyBrakeTriggered) {
+          this.audio.playEmergencyBrake();
+          this.showCallout('EMERGENCY BRAKE!', 'warning', 1.6);
         }
+        if (events.restrictiveSignalWarning) this.audio.playSignalWarning();
         if (events.spadTriggered) {
           this.audio.playCollision();
           this.showCallout('SPAD! RED SIGNAL PENALTY', 'warning', 2.4);
@@ -549,15 +634,31 @@ export class GameEngine {
         }
         if (events.stationStopCompleted) {
           this.audio.playStationChime();
-          this.showCallout(`STATION STOP BONUS · +BOOST`, 'accent', 2.4);
+          this.showCallout('STATION STOP BONUS · +BOOST', 'accent', 2.4);
         }
-        if (events.boostStarted.includes('player')) {
-          this.audio.playBoost();
+        if (events.boostStarted.includes('player')) this.audio.playBoost();
+
+        if (events.minorDamage) {
+          this.audio.playCollision();
+          this.showCallout('MINOR IMPACT · DAMAGE', 'warning', 1.8);
+          if (player) this.spawnSparks(this.track.getLaneWorldPoint(player.distance, player.lanePosition, 1.5), 14);
         }
-        if (events.collisionPairs.some(([a, b]) => a === 'player' || b === 'player')) {
+        if (events.crashReport) {
+          this.activeCrashReport = events.crashReport;
+          this.phase = 'crashed';
+          this.audio.playCatastrophicCrash();
+          if (player) {
+            const pPos = this.track.getLaneWorldPoint(player.distance, player.lanePosition, 2.0);
+            this.spawnSparks(pPos, 32);
+            this.spawnSmoke(pPos, 8);
+          }
+          this.emitHudSnapshot();
+        }
+        if (events.collisionPairs.some(([a, b]) => a === 'player' || b === 'player') && !events.crashReport && !events.minorDamage) {
           this.audio.playCollision();
           if (player) this.spawnSparks(this.track.getLaneWorldPoint(player.distance, player.lanePosition, 1.5), 10);
         }
+
         for (const fin of events.finishedRacers) {
           if (fin.isPlayer) {
             this.phase = 'finished';
@@ -582,6 +683,9 @@ export class GameEngine {
         if (player.isBoosting && Math.random() < 0.45) {
           this.spawnSparks(this.track.getLaneWorldPoint(player.distance - 36, player.lanePosition, 1.3), 2);
         }
+        if (player.health < 60 && Math.random() < 0.35) {
+          this.spawnSmoke(this.track.getLaneWorldPoint(player.distance, player.lanePosition, 2.6), 1);
+        }
 
         this.cameraCtrl.updateRaceCamera(this.camera, this.track, player, this.cameraMode, this.raceTime, dt);
         this.cabin.update(player, this.beaconPulseTime, inCabinView);
@@ -599,12 +703,13 @@ export class GameEngine {
 
       this.syncTrainMeshes();
       this.track.updateRailwayVisuals(this.latestSignals, this.junctions, this.crossings);
-      this.updateSparks(dt);
-    } else if (this.phase === 'finished') {
-      this.env.update(dt);
+      this.updateParticles(dt);
+    } else if (this.phase === 'crashed') {
+      this.env.update(playerDist, wind, dt);
       const dummyInput: InputState = {
         accelerate: false,
         brake: false,
+        emergencyBrake: true,
         leftPressed: false,
         rightPressed: false,
         boost: false,
@@ -614,7 +719,30 @@ export class GameEngine {
       stepPhysics(this.racers, dummyInput, this.settings.difficulty, this.raceTime, dt, MOUNTAIN_EXPRESS_OBSTACLES);
       this.syncTrainMeshes();
       this.cabin.group.visible = false;
-      this.updateSparks(dt);
+      if (player) {
+        if (Math.random() < 0.4) {
+          this.spawnSmoke(this.track.getLaneWorldPoint(player.distance - 4, player.lanePosition, 2.4), 2);
+        }
+        this.cameraCtrl.updateCrashCamera(this.camera, this.track, player, player.crashTimer, dt);
+      }
+      this.updateParticles(dt);
+      this.audio.updateRunningAudio(0, false, false, false, 'normal', false, false, dt);
+    } else if (this.phase === 'finished') {
+      this.env.update(playerDist, wind, dt);
+      const dummyInput: InputState = {
+        accelerate: false,
+        brake: false,
+        emergencyBrake: false,
+        leftPressed: false,
+        rightPressed: false,
+        boost: false,
+        horn: false,
+        toggleLights: false,
+      };
+      stepPhysics(this.racers, dummyInput, this.settings.difficulty, this.raceTime, dt, MOUNTAIN_EXPRESS_OBSTACLES);
+      this.syncTrainMeshes();
+      this.cabin.group.visible = false;
+      this.updateParticles(dt);
       if (player) {
         this.cameraCtrl.updateRaceCamera(this.camera, this.track, player, 'wide', this.raceTime + this.beaconPulseTime, dt);
       }
@@ -686,33 +814,42 @@ export class GameEngine {
     }
 
     const trainStatus: HudSnapshot['trainStatus'] =
-      player.bumpTimer > 0 && player.spadCount > 0
-        ? 'SPAD PENALTY'
-        : player.isBoosting
-          ? 'BOOST'
-          : player.isBraking
-            ? 'BRAKING'
-            : player.speed < 0.8
-              ? 'STOPPED'
-              : player.throttleNotch > 0.35
-                ? 'ACCEL'
-                : 'CRUISE';
+      player.crashed
+        ? 'DERAILED'
+        : player.emergencyBrake
+          ? 'EMERG BRAKE'
+          : player.bumpTimer > 0 && player.spadCount > 0
+            ? 'SPAD PENALTY'
+            : player.isBoosting
+              ? 'BOOST'
+              : player.isBraking
+                ? 'BRAKING'
+                : player.speed < 0.8
+                  ? 'STOPPED'
+                  : player.throttleNotch > 0.35
+                    ? 'ACCEL'
+                    : 'CRUISE';
 
     const racersSorted = [...this.racers].sort((a, b) => a.rank - b.rank);
 
-    const snapshot: HudSnapshot = {
+    this.onHudUpdate({
       phase: this.phase,
       mode: this.mode,
       difficulty: this.settings.difficulty,
+      weather: this.settings.weather,
+      timeOfDay: this.settings.timeOfDay,
       countdownValue: Math.max(0, Math.ceil(this.countdownTimer)),
       raceTime: this.raceTime,
       speedKmh: Math.round(msToKmh(player.speed)),
       maxSpeedKmh: Math.round(msToKmh(player.trainSpec.stats.maxSpeed * TRACK_CONFIG.boostSpeedMultiplier)),
       speedLimitKmh: player.speedLimitKmh,
       isOverspeed: player.isOverspeed,
+      health: Math.round(player.health),
+      crashReport: this.activeCrashReport,
       boostEnergy: Math.round(player.boostEnergy),
       isBoosting: player.isBoosting,
       isBraking: player.isBraking,
+      emergencyBrake: player.emergencyBrake,
       throttleNotch: player.throttleNotch,
       brakePressureBar: player.brakePressureBar,
       headlightsOn: player.headlightsOn,
@@ -755,6 +892,7 @@ export class GameEngine {
         gapMeters: Math.round(leaderDist - r.distance),
         speedKmh: Math.round(msToKmh(r.speed)),
         finished: r.finished,
+        crashed: r.crashed,
         finishTime: r.finishTime,
         topSpeedKmh: Math.round(msToKmh(r.topSpeed)),
         overtakes: r.overtakes,
@@ -767,16 +905,15 @@ export class GameEngine {
         return {
           id: r.id,
           name: r.name,
-          color: r.isPlayer ? '#f4a22c' : r.trainSpec.livery.secondary,
+          color: r.crashed ? '#ff4f42' : r.isPlayer ? '#f4a22c' : r.trainSpec.livery.secondary,
           x: pt.x,
           z: pt.z,
           isPlayer: r.isPlayer,
           rank: r.rank,
+          crashed: r.crashed,
         };
       }),
-    };
-
-    this.onHudUpdate(snapshot);
+    });
   }
 
   public dispose(): void {
@@ -785,6 +922,7 @@ export class GameEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    this.weatherSys.dispose();
     this.cabin.dispose();
     this.audio.dispose();
     this.textures.dispose();

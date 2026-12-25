@@ -4,30 +4,33 @@ import type {
   DifficultyLevel,
   GraphicsPreset,
   GraphicsQuality,
+  TimeOfDay,
   TrackObstacle,
   TrackZone,
   TrainSpec,
+  WeatherType,
 } from './types';
 
 export const TRACK_CONFIG = {
   id: 'mountain-express',
   name: 'Mountain Express',
-  length: 4200, // meters dynamic corridor with junctions, stations & crossings
-  laneCount: 4, // max coordinate tracks (0..3); active count dynamically varies 2..4!
-  laneSpacing: 4.9, // meters between track centers
-  railGauge: 1.435, // standard international railway gauge
+  length: 6000, // 6.0 km epic long-distance alpine railway corridor
+  laneCount: 4,
+  laneSpacing: 4.9,
+  railGauge: 1.435,
   railHeight: 0.18,
   ballastHeight: 0.42,
-  trainLength: 38, // articulated 3-car consist length
+  trainLength: 38,
   carCount: 3,
-  checkpointCount: 5,
+  checkpointCount: 6,
   boostSpeedMultiplier: 1.26,
-  boostDrainPerSecond: 30,
+  boostDrainPerSecond: 29,
   boostPassiveRegen: 6.5,
   boostDraftRegen: 11,
   maxDraftBonus: 0.085,
   physicsStep: 1 / 60,
   maxFrameDt: 0.05,
+  chunkSize: 500, // world streaming chunk length in meters
 } as const;
 
 export const MOUNTAIN_EXPRESS_ZONES: TrackZone[] = [
@@ -35,6 +38,8 @@ export const MOUNTAIN_EXPRESS_ZONES: TrackZone[] = [
   { start: 2040, end: 2260, type: 'tunnel', name: 'Ironspine Tunnel' },
   { start: 3500, end: 3740, type: 'tunnel', name: 'Summit Bore Tunnel' },
   { start: 3740, end: 3855, type: 'bridge', name: 'Alpine River Crossing' },
+  { start: 4680, end: 4980, type: 'bridge', name: 'Highland Canyon Viaduct' },
+  { start: 5300, end: 5560, type: 'tunnel', name: 'Granite Crest Tunnel' },
 ];
 
 export const MOUNTAIN_EXPRESS_OBSTACLES: TrackObstacle[] = [
@@ -43,6 +48,8 @@ export const MOUNTAIN_EXPRESS_OBSTACLES: TrackObstacle[] = [
   { id: 'obs-3', distance: 2780, lane: 0, length: 90, type: 'maintenance', speedFactor: 0.55 },
   { id: 'obs-4', distance: 2820, lane: 3, length: 85, type: 'speed_limit', speedFactor: 0.64 },
   { id: 'obs-5', distance: 3580, lane: 1, length: 95, type: 'speed_limit', speedFactor: 0.62 },
+  { id: 'obs-6', distance: 4320, lane: 2, length: 95, type: 'maintenance', speedFactor: 0.54 },
+  { id: 'obs-7', distance: 5120, lane: 1, length: 85, type: 'speed_limit', speedFactor: 0.63 },
 ];
 
 export const TRAIN_ROSTER: TrainSpec[] = [
@@ -52,11 +59,12 @@ export const TRAIN_ROSTER: TrainSpec[] = [
     category: 'High-Speed Bullet',
     number: 'E9-01',
     stats: {
-      maxSpeed: 88, // ~317 km/h
+      maxSpeed: 88,
       acceleration: 15.2,
       braking: 24.0,
       handling: 1.08,
       stability: 0.92,
+      massTons: 380,
     },
     livery: {
       primary: '#e8edf2',
@@ -78,6 +86,7 @@ export const TRAIN_ROSTER: TrainSpec[] = [
       braking: 25.5,
       handling: 1.12,
       stability: 0.94,
+      massTons: 410,
     },
     livery: {
       primary: '#233245',
@@ -99,6 +108,7 @@ export const TRAIN_ROSTER: TrainSpec[] = [
       braking: 23.0,
       handling: 1.02,
       stability: 0.89,
+      massTons: 355,
     },
     livery: {
       primary: '#20242a',
@@ -120,6 +130,7 @@ export const TRAIN_ROSTER: TrainSpec[] = [
       braking: 26.5,
       handling: 1.15,
       stability: 0.96,
+      massTons: 465,
     },
     livery: {
       primary: '#1e4d40',
@@ -180,6 +191,34 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
     aiRubberBandStrength: 0.02,
     aiHazardAvoidance: 1.0,
   },
+};
+
+export const WEATHER_LABELS: Record<WeatherType, string> = {
+  clear: 'Clear',
+  cloudy: 'Cloudy',
+  rain: 'Rain',
+  heavy_rain: 'Heavy Rain',
+  fog: 'Fog',
+  storm: 'Storm',
+  snow: 'Snow',
+};
+
+export const TIME_OF_DAY_LABELS: Record<TimeOfDay, string> = {
+  morning: 'Morning',
+  afternoon: 'Afternoon',
+  sunset: 'Sunset',
+  night: 'Night',
+};
+
+/** Wheel-on-rail adhesion multiplier affecting braking & acceleration grip. */
+export const WEATHER_ADHESION: Record<WeatherType, number> = {
+  clear: 1.0,
+  cloudy: 0.98,
+  fog: 0.94,
+  rain: 0.8,
+  heavy_rain: 0.7,
+  storm: 0.66,
+  snow: 0.68,
 };
 
 export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
