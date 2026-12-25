@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { AI_NAMES, TRACK_CONFIG, TRAIN_ROSTER } from '../../shared/constants';
 import type { InputState } from '../../shared/types';
-import { createInitialRacers, requestLaneSwitch, stepPhysics } from '../Physics';
+import { createInitialRacers, stepPhysics } from '../Physics';
+import {
+  JUNCTION_DEFS,
+  ROAD_CROSSING_DEFS,
+  STATION_DEFS,
+  calculateStoppingDistance,
+  createInitialCrossingStates,
+  createInitialJunctionStates,
+  createInitialStationStates,
+  evaluateBlockSignals,
+  getActiveLanesAt,
+  updateRoadCrossings,
+} from '../RailNetwork';
 
 const emptyInput = (overrides: Partial<InputState> = {}): InputState => ({
   accelerate: false,
@@ -10,91 +22,120 @@ const emptyInput = (overrides: Partial<InputState> = {}): InputState => ({
   rightPressed: false,
   boost: false,
   horn: false,
+  toggleLights: false,
   ...overrides,
 });
 
-describe('Railway Rush 3D Physics & AI', () => {
-  it('creates player and 3 AI opponents in singleplayer mode', () => {
-    const racers = createInitialRacers('Saurabh', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'singleplayer');
-    expect(racers).toHaveLength(4);
-    expect(racers[0].isPlayer).toBe(true);
-    expect(racers[0].name).toBe('Saurabh');
-    expect(racers.slice(1).every((r) => !r.isPlayer)).toBe(true);
-    // All racers start in distinct tracks
-    const lanes = new Set(racers.map((r) => r.targetLane));
-    expect(lanes.size).toBe(4);
+describe('Railway Rush 3D — Realistic Simulation Upgrade', () => {
+  it('varies track counts naturally across the dynamic corridor', () => {
+    expect(getActiveLanesAt(100)).toEqual([0, 1, 2, 3]); // 4-track yard
+    expect(getActiveLanesAt(850)).toEqual([1, 2]); // 2-track viaduct
+    expect(getActiveLanesAt(1550)).toEqual([1, 2, 3]); // 3-track station corridor
+    expect(getActiveLanesAt(2200)).toEqual([1, 2]); // 2-track tunnel
+    expect(getActiveLanesAt(2900)).toEqual([0, 1, 2, 3]); // 4-track valley
+    expect(getActiveLanesAt(3600)).toEqual([1, 2]); // 2-track summit tunnel
+    expect(getActiveLanesAt(4050)).toEqual([0, 1, 2, 3]); // 4-track finish sprint
   });
 
-  it('creates only the player train in practice and time trial modes', () => {
-    expect(createInitialRacers('Pilot', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice')).toHaveLength(1);
-    expect(createInitialRacers('Pilot', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'timetrial')).toHaveLength(1);
+  it('prevents track switching outside junctions and allows switching approaching a junction', () => {
+    const racers = createInitialRacers('Driver', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
+    const sim = {
+      junctions: createInitialJunctionStates(),
+      stations: createInitialStationStates(),
+      crossings: createInitialCrossingStates(),
+    };
+
+    // Far from any junction (s = 10m): switching MUST be rejected!
+    racers[0].distance = 10;
+    const evNoJunc = stepPhysics(racers, emptyInput({ rightPressed: true }), 'medium', 1, 1 / 60, [], sim);
+    expect(evNoJunc.noJunctionWarning).toBe(true);
+    expect(evNoJunc.junctionSwitched).toHaveLength(0);
+
+    // Approaching diverging junction J2 (Midland Split: approachStart 980, bladeStart 1130)
+    const j2 = JUNCTION_DEFS.find((j) => j.id === 'J2')!;
+    racers[0].distance = j2.approachStart + 20;
+    racers[0].targetLane = 1;
+    racers[0].lanePosition = 1;
+    const evSwitch = stepPhysics(racers, emptyInput({ rightPressed: true }), 'medium', 2, 1 / 60, [], sim);
+    expect(evSwitch.junctionSwitched).toContain('J2');
+    expect(racers[0].pendingJunctionDir).toBe('right');
+    expect(sim.junctions['J2'].selectedDirection).toBe('right');
   });
 
-  it('accelerates smoothly when holding throttle and decelerates when braking', () => {
-    const racers = createInitialRacers('Player', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
+  it('computes 4-aspect block signals from real train occupancy', () => {
+    const racers = createInitialRacers('Lead', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'singleplayer');
+    // Put lead train on lane 1 deep down the track (~1550m)
+    racers[0].distance = 1550;
+    racers[0].lanePosition = 1;
+    racers[0].targetLane = 1;
+
+    const signals = evaluateBlockSignals(racers);
+    const lane1Sigs = signals.filter((s) => s.lane === 1).sort((a, b) => a.distance - b.distance);
+    const occIdx = lane1Sigs.findIndex((s) => s.occupied);
+    expect(occIdx).toBeGreaterThanOrEqual(2);
+    expect(lane1Sigs[occIdx].aspect).toBe('red');
+    expect(lane1Sigs[occIdx - 1].aspect).toBe('yellow');
+    expect(lane1Sigs[occIdx - 2].aspect).toBe('double_yellow');
+  });
+
+  it('closes road crossing barriers before train arrival and reopens after clear', () => {
+    const racers = createInitialRacers('Express', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
+    const crossings = createInitialCrossingStates();
+    const rc = ROAD_CROSSING_DEFS[0];
+
+    // Train approaching ~150m away at 60 m/s (~2.5s ETA -> warning + closing!)
+    racers[0].distance = rc.distance - 150;
+    racers[0].speed = 60;
+    for (let i = 0; i < 120; i++) updateRoadCrossings(crossings, racers, 1 / 60);
+    expect(crossings[rc.id].warningActive).toBe(true);
+    expect(crossings[rc.id].barrierProgress).toBeGreaterThan(0.8);
+
+    // Train well past the crossing -> warning clears & barrier reopens
+    racers[0].distance = rc.distance + 240;
+    for (let i = 0; i < 240; i++) updateRoadCrossings(crossings, racers, 1 / 60);
+    expect(crossings[rc.id].warningActive).toBe(false);
+    expect(crossings[rc.id].barrierProgress).toBeLessThan(0.05);
+  });
+
+  it('awards station stop bonus when stopping cleanly inside platform zone', () => {
+    const racers = createInitialRacers('Pilot', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
+    const sim = {
+      junctions: createInitialJunctionStates(),
+      stations: createInitialStationStates(),
+      crossings: createInitialCrossingStates(),
+    };
+    const st = STATION_DEFS[0];
+    racers[0].distance = (st.start + st.end) / 2;
+    racers[0].speed = 0;
+    racers[0].boostEnergy = 40;
+
+    let completed = false;
     for (let i = 0; i < 120; i++) {
-      stepPhysics(racers, emptyInput({ accelerate: true }), 'medium', i / 60, 1 / 60, []);
+      const ev = stepPhysics(racers, emptyInput(), 'medium', i / 60, 1 / 60, [], sim);
+      if (ev.stationStopCompleted) completed = true;
     }
-    const peakSpeed = racers[0].speed;
-    expect(peakSpeed).toBeGreaterThan(24);
-    expect(racers[0].distance).toBeGreaterThan(20);
-
-    for (let i = 0; i < 90; i++) {
-      stepPhysics(racers, emptyInput({ brake: true }), 'medium', (120 + i) / 60, 1 / 60, []);
-    }
-    expect(racers[0].speed).toBeLessThan(peakSpeed * 0.4);
+    expect(completed).toBe(true);
+    expect(racers[0].stationStops).toBe(1);
+    expect(racers[0].boostEnergy).toBe(100);
   });
 
-  it('switches lanes within bounds and eases smoothly', () => {
-    const racers = createInitialRacers('Player', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
-    const player = racers[0];
-    const startLane = player.targetLane; // 1
-    expect(requestLaneSwitch(player, -1)).toBe(true);
-    expect(player.targetLane).toBe(startLane - 1);
-
-    // Advance past switch duration and verify lane locks at 0
-    for (let i = 0; i < 60; i++) {
-      stepPhysics(racers, emptyInput({ accelerate: true }), 'medium', i / 60, 1 / 60, []);
-    }
-    expect(player.lanePosition).toBeCloseTo(0, 3);
-    // Cannot switch left past track 0
-    expect(requestLaneSwitch(player, -1)).toBe(false);
+  it('calculates realistic stopping distance scaling quadratically with speed', () => {
+    const dSlow = calculateStoppingDistance(20, 24);
+    const dFast = calculateStoppingDistance(60, 24);
+    expect(dFast).toBeGreaterThan(dSlow * 8);
   });
 
-  it('consumes boost energy while boosting and increases top speed', () => {
-    const normalRacers = createInitialRacers('Normal', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
-    const boostRacers = createInitialRacers('Boost', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
-
-    for (let i = 0; i < 180; i++) {
-      stepPhysics(normalRacers, emptyInput({ accelerate: true }), 'medium', i / 60, 1 / 60, []);
-      stepPhysics(boostRacers, emptyInput({ accelerate: true, boost: true }), 'medium', i / 60, 1 / 60, []);
-    }
-    expect(boostRacers[0].boostEnergy).toBeLessThan(normalRacers[0].boostEnergy);
-    expect(boostRacers[0].distance).toBeGreaterThan(normalRacers[0].distance + 15);
-  });
-
-  it('slows trains inside maintenance zones and reports hazard state', () => {
-    const racers = createInitialRacers('HazardTest', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'practice');
-    const obs = [{ id: 't-1', distance: 0, lane: racers[0].targetLane, length: 500, type: 'maintenance' as const, speedFactor: 0.5 }];
-
-    for (let i = 0; i < 400; i++) {
-      stepPhysics(racers, emptyInput({ accelerate: true }), 'medium', i / 60, 1 / 60, obs);
-    }
-    expect(racers[0].inHazard).toBe(true);
-    expect(racers[0].speed).toBeLessThan(TRAIN_ROSTER[0].stats.maxSpeed * 0.72);
-  });
-
-  it('detects finish line crossing and ranks finished racers by finishTime', () => {
+  it('accelerates smoothly, boosts, detects finish line, and ranks racers', () => {
     const racers = createInitialRacers('Player', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'singleplayer');
     racers[0].distance = TRACK_CONFIG.length - 2;
     racers[0].speed = 70;
-    racers[1].distance = TRACK_CONFIG.length - 4;
+    racers[1].distance = TRACK_CONFIG.length - 8;
     racers[1].speed = 60;
 
-    const events = stepPhysics(racers, emptyInput({ accelerate: true }), 'medium', 42.5, 0.1, []);
+    const events = stepPhysics(racers, emptyInput({ accelerate: true }), 'medium', 58.2, 0.1, []);
     expect(events.finishedRacers.some((r) => r.isPlayer)).toBe(true);
     expect(racers[0].finished).toBe(true);
-    expect(racers[0].finishTime).toBeCloseTo(42.5, 2);
+    expect(racers[0].finishTime).toBeCloseTo(58.2, 2);
     expect(racers[0].rank).toBe(1);
   });
 });

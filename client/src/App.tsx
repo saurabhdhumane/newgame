@@ -111,6 +111,7 @@ export function App() {
           onCycleCamera={() => engineRef.current?.cycleCamera()}
           onToggleMute={handleToggleMute}
           onHorn={() => engineRef.current?.triggerHorn()}
+          onToggleLights={() => engineRef.current?.toggleLights()}
           onTouchControl={handleTouchControl}
         />
       )}

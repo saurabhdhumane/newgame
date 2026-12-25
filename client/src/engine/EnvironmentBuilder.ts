@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GRAPHICS_PRESETS, MOUNTAIN_EXPRESS_ZONES, TRACK_CONFIG } from '../shared/constants';
 import type { GraphicsQuality } from '../shared/types';
-import { computeTrackCenterline, type TrackSystem } from './TrackSystem';
+import { computeTrackCenterline, getZoneTypeAt, type TrackSystem } from './TrackSystem';
 import type { TextureBundle } from './ProceduralTextures';
 
 function mulberry32(seed: number): () => number {
@@ -85,10 +85,10 @@ export class EnvironmentBuilder {
     const bridgeFactor = isBridgeDistance(s) ? 1 : 0;
     const tunnelFactor = isTunnelDistance(s) ? 1 : 0;
 
-    if (absLat < 16) {
-      return bridgeFactor ? -28.0 : -1.45;
+    if (absLat < 22) {
+      return bridgeFactor ? -28.0 : -1.5;
     }
-    if (absLat < 35) {
+    if (absLat < 38) {
       return bridgeFactor ? -27.0 : -2.1;
     }
     const rise = Math.pow((absLat - 30) / 140, 1.45) * 82;
@@ -248,7 +248,7 @@ export class EnvironmentBuilder {
 
     for (let i = 0; i < treeCount * 2 && placed < treeCount; i++) {
       const s = -60 + rand() * (TRACK_CONFIG.length + 180);
-      if (isBridgeDistance(s) || isTunnelDistance(s)) continue;
+      if (isBridgeDistance(s) || isTunnelDistance(s) || getZoneTypeAt(s) !== 'normal') continue;
       const smp = track.sampleTrack(s);
       computeTrackCenterline(s, pCenter);
 

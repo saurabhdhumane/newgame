@@ -50,10 +50,10 @@ export function MainMenu({
     <div className="menu-overlay">
       <header className="menu-topbar">
         <div className="brand-mark">
-          <span className="brand-eyebrow">Alpine Corridor · Phase 1 Prototype</span>
+          <span className="brand-eyebrow">Alpine Corridor · Realistic Rail Simulation</span>
           <h1 className="brand-title">Railway Rush 3D</h1>
           <p className="brand-subtitle">
-            Switch between 4 parallel mountain rails at 300+ km/h. Draft rivals, clear maintenance zones, and take the viaduct finish first.
+            Drive articulated express trains across a dynamic 4.2 km network with real junctions, 4-aspect block signals, stations, road crossings, and a live 3D driver cabin.
           </p>
         </div>
 
@@ -206,12 +206,13 @@ export function MainMenu({
         <div className="key-hint-list">
           <span className="key-hint"><kbd className="kbd">W / ↑</kbd> Throttle</span>
           <span className="key-hint"><kbd className="kbd">S / ↓</kbd> Brake</span>
-          <span className="key-hint"><kbd className="kbd">A / D</kbd> Switch Track</span>
+          <span className="key-hint"><kbd className="kbd">A / D</kbd> Switch @ Junction</span>
           <span className="key-hint"><kbd className="kbd">SPACE</kbd> Boost</span>
-          <span className="key-hint"><kbd className="kbd">C</kbd> Camera</span>
+          <span className="key-hint"><kbd className="kbd">C</kbd> Camera (6)</span>
+          <span className="key-hint"><kbd className="kbd">L</kbd> Lights</span>
           <span className="key-hint"><kbd className="kbd">H</kbd> Horn</span>
         </div>
-        <span>Mountain Express · 3.4 km · 4 Tracks</span>
+        <span>Mountain Express · 4.2 km · 2–4 Tracks</span>
       </footer>
     </div>
   );

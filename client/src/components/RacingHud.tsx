@@ -5,7 +5,10 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  GitBranch,
+  Lightbulb,
   Pause,
+  TrainFront,
   Volume2,
   VolumeX,
   Zap,
@@ -22,6 +25,7 @@ interface RacingHudProps {
   onCycleCamera: () => void;
   onToggleMute: () => void;
   onHorn: () => void;
+  onToggleLights: () => void;
   onTouchControl: (control: keyof InputState, active: boolean) => void;
 }
 
@@ -47,6 +51,7 @@ export function RacingHud({
   onCycleCamera,
   onToggleMute,
   onHorn,
+  onToggleLights,
   onTouchControl,
 }: RacingHudProps) {
   const remaining = Math.max(0, hud.trackLength - hud.distance);
@@ -58,10 +63,12 @@ export function RacingHud({
     onPointerCancel: () => onTouchControl(control, false),
   });
 
+  const sig = hud.upcomingSignal;
+
   return (
     <>
       <div className={`boost-vignette ${hud.isBoosting ? 'active' : ''}`} />
-      <div className={`hazard-vignette ${hud.inHazard ? 'active' : ''}`} />
+      <div className={`hazard-vignette ${hud.inHazard || hud.brakeWarning ? 'active' : ''}`} />
 
       {hud.phase === 'countdown' && hud.countdownValue > 0 && (
         <div className="countdown-overlay" aria-live="assertive">
@@ -94,6 +101,25 @@ export function RacingHud({
                 ))}
               </div>
             )}
+
+            {/* Authentic 4-aspect railway signal indicator */}
+            <div className="signal-widget" aria-label={`Next signal ${sig}`}>
+              <div className="signal-head">
+                <span className={`sig-lamp ${sig === 'double_yellow' ? 'yellow' : ''}`} />
+                <span className={`sig-lamp ${sig === 'green' ? 'green' : ''}`} />
+                <span className={`sig-lamp ${sig === 'yellow' || sig === 'double_yellow' ? 'yellow' : ''}`} />
+                <span className={`sig-lamp ${sig === 'red' ? 'red' : ''}`} />
+              </div>
+              <div className="signal-meta">
+                <span className="signal-title">
+                  {sig === 'double_yellow' ? '2× YELLOW' : sig.toUpperCase()}
+                </span>
+                <span className="signal-dist">
+                  {hud.upcomingSignalDist !== null ? `${hud.upcomingSignalDist}m` : 'CLEAR'}
+                </span>
+                {hud.brakeWarning && <span className="brake-alert">BRAKE!</span>}
+              </div>
+            </div>
           </div>
 
           <div className="hud-top-center">
@@ -107,14 +133,51 @@ export function RacingHud({
               </div>
             </div>
 
-            {hud.inHazard ? (
-              <div className="hazard-banner">
-                <AlertTriangle size={18} />
-                SPEED ZONE · SWITCH TRACK
+            {hud.upcomingJunction && (
+              <div className={`junction-banner ${hud.upcomingJunction.canSwitchNow ? 'switchable' : ''}`}>
+                <GitBranch size={15} />
+                <span>{hud.upcomingJunction.id} {hud.upcomingJunction.name.toUpperCase()}</span>
+                <span className="junc-dist">{hud.upcomingJunction.distance}m</span>
+                <div className="junc-arrows">
+                  {hud.upcomingJunction.availableDirections.map((d) => (
+                    <span
+                      key={d}
+                      className={`junc-dir ${hud.upcomingJunction?.selectedDirection === d ? 'active' : ''}`}
+                    >
+                      {d === 'left' ? '←L' : d === 'right' ? 'R→' : '↑M'}
+                    </span>
+                  ))}
+                </div>
+                {hud.upcomingJunction.canSwitchNow && <span className="junc-hint">A/D</span>}
               </div>
-            ) : hud.hazardAhead && hud.hazardAheadDist !== null && hud.hazardAheadDist < 180 ? (
+            )}
+
+            {hud.upcomingStation && (
+              <div className="station-banner">
+                <TrainFront size={14} />
+                <span>
+                  {hud.upcomingStation.isInside
+                    ? `${hud.upcomingStation.name.toUpperCase()} PLATFORM`
+                    : `NEXT: ${hud.upcomingStation.name.toUpperCase()} · ${hud.upcomingStation.distance}m`}
+                </span>
+                <span className="station-limit">MAX {hud.upcomingStation.speedLimitKmh}</span>
+                {hud.upcomingStation.stopCompleted && <span className="station-done">STOP ✓</span>}
+              </div>
+            )}
+
+            {hud.brakeWarning ? (
+              <div className="hazard-banner">
+                <AlertTriangle size={16} />
+                RED SIGNAL · BRAKE NOW ({hud.stoppingDistance}m STOP)
+              </div>
+            ) : hud.upcomingCrossing?.active ? (
               <div className="hud-callout warning">
-                MAINTENANCE IN {hud.hazardAheadDist}m
+                CROSSING ACTIVE · {hud.upcomingCrossing.distance}m
+              </div>
+            ) : hud.inHazard ? (
+              <div className="hazard-banner">
+                <AlertTriangle size={16} />
+                MAINTENANCE ZONE · SLOW
               </div>
             ) : hud.callout ? (
               <div className={`hud-callout ${hud.callout.tone}`}>{hud.callout.text}</div>
@@ -126,6 +189,15 @@ export function RacingHud({
               <button type="button" className="hud-chip-btn" onClick={onCycleCamera} title="Change Camera (C)">
                 <Camera size={13} />
                 {CAMERA_LABELS[hud.cameraMode].toUpperCase()}
+              </button>
+              <button
+                type="button"
+                className="hud-chip-btn"
+                onClick={onToggleLights}
+                title="Headlights (L)"
+                style={{ color: hud.headlightsOn ? 'var(--accent-amber)' : 'var(--text-muted)' }}
+              >
+                <Lightbulb size={13} />
               </button>
               <button type="button" className="hud-chip-btn" onClick={onHorn} title="Express Horn (H)">
                 HORN
@@ -153,8 +225,8 @@ export function RacingHud({
                 ))}
               </div>
               <div className="lane-caption">
-                TRACK {hud.currentLane} · {hud.fps} FPS
-                {hud.zone !== 'normal' ? ` · ${hud.zone.toUpperCase()}` : ''}
+                TRACK {hud.currentLane} ({hud.activeLaneCount} OPEN) · {hud.trainStatus} · {hud.fps} FPS
+                {hud.spadCount > 0 ? ` · SPAD ${hud.spadCount}` : ''}
               </div>
             </div>
 
@@ -163,14 +235,17 @@ export function RacingHud({
                 <div className="draft-tag">SLIPSTREAM +ENERGY</div>
               )}
               <div className="speed-readout">
-                <span className={`speed-value ${hud.isBoosting ? 'boosting' : ''}`}>
+                <span className={`speed-limit-pill ${hud.isOverspeed ? 'over' : ''}`}>
+                  LIM {hud.speedLimitKmh}
+                </span>
+                <span className={`speed-value ${hud.isBoosting ? 'boosting' : hud.isOverspeed ? 'overspeed' : ''}`}>
                   {hud.speedKmh}
                 </span>
                 <span className="speed-unit">KM/H</span>
               </div>
               <div className="boost-row">
                 <div className="boost-label">
-                  <span>BOOST [SPACE]</span>
+                  <span>PIPE {hud.brakePressureBar.toFixed(1)} BAR · BOOST [SPC]</span>
                   <span>{hud.boostEnergy}%</span>
                 </div>
                 <div className="boost-track">
@@ -184,11 +259,11 @@ export function RacingHud({
             <div className="touch-group">
               <button type="button" className="touch-btn" {...bindHold('leftPressed')}>
                 <ArrowLeft size={20} />
-                LEFT
+                SW L
               </button>
               <button type="button" className="touch-btn" {...bindHold('rightPressed')}>
                 <ArrowRight size={20} />
-                RIGHT
+                SW R
               </button>
             </div>
             <div className="touch-group">

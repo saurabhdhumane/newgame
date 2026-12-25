@@ -1,9 +1,10 @@
-import type { AudioSettings } from '../shared/types';
+import type { AudioSettings, ZoneType } from '../shared/types';
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private engineGain: GainNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private engineOsc: OscillatorNode | null = null;
@@ -12,6 +13,7 @@ export class AudioEngine {
   private musicOscB: OscillatorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private clackTimer = 0;
+  private bellTimer = 0;
   private hornCooldown = 0;
   private settings: AudioSettings;
   private started = false;
@@ -41,7 +43,6 @@ export class AudioEngine {
     this.musicGain.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
 
-    // Pre-generate short white noise buffer for brake hiss, clacks, & collisions
     const sampleRate = this.ctx.sampleRate;
     this.noiseBuffer = this.ctx.createBuffer(1, sampleRate * 1.2, sampleRate);
     const data = this.noiseBuffer.getChannelData(0);
@@ -49,10 +50,9 @@ export class AudioEngine {
       data[i] = Math.random() * 2 - 1;
     }
 
-    // Continuous smooth electric locomotive traction motor hum
-    const engineFilter = this.ctx.createBiquadFilter();
-    engineFilter.type = 'lowpass';
-    engineFilter.frequency.value = 380;
+    this.engineFilter = this.ctx.createBiquadFilter();
+    this.engineFilter.type = 'lowpass';
+    this.engineFilter.frequency.value = 380;
     const internalEngineLevel = this.ctx.createGain();
     internalEngineLevel.gain.value = 0.0;
 
@@ -64,29 +64,28 @@ export class AudioEngine {
     this.engineSubOsc.type = 'triangle';
     this.engineSubOsc.frequency.value = 120;
 
-    this.engineOsc.connect(engineFilter);
-    this.engineSubOsc.connect(engineFilter);
-    engineFilter.connect(internalEngineLevel);
+    this.engineOsc.connect(this.engineFilter);
+    this.engineSubOsc.connect(this.engineFilter);
+    this.engineFilter.connect(internalEngineLevel);
     internalEngineLevel.connect(this.engineGain);
 
     this.engineOsc.start();
     this.engineSubOsc.start();
     (this.engineGain as unknown as { _level: GainNode })._level = internalEngineLevel;
 
-    // Subtle warm ambient pulse chord (racing tension bed)
     const musicFilter = this.ctx.createBiquadFilter();
     musicFilter.type = 'lowpass';
     musicFilter.frequency.value = 520;
     const musicSubGain = this.ctx.createGain();
-    musicSubGain.gain.value = 0.045;
+    musicSubGain.gain.value = 0.04;
 
     this.musicOscA = this.ctx.createOscillator();
     this.musicOscA.type = 'sine';
-    this.musicOscA.frequency.value = 110; // A2
+    this.musicOscA.frequency.value = 110;
 
     this.musicOscB = this.ctx.createOscillator();
     this.musicOscB.type = 'triangle';
-    this.musicOscB.frequency.value = 164.81; // E3
+    this.musicOscB.frequency.value = 164.81;
 
     this.musicOscA.connect(musicFilter);
     this.musicOscB.connect(musicFilter);
@@ -115,9 +114,18 @@ export class AudioEngine {
     this.musicGain.gain.setTargetAtTime(this.settings.musicVolume, t, 0.06);
   }
 
-  public updateRunningAudio(speedMs: number, isBoosting: boolean, isBraking: boolean, active: boolean, dt: number): void {
+  public updateRunningAudio(
+    speedMs: number,
+    isBoosting: boolean,
+    isBraking: boolean,
+    active: boolean,
+    zone: ZoneType,
+    inCabin: boolean,
+    crossingBellActive: boolean,
+    dt: number,
+  ): void {
     this.hornCooldown = Math.max(0, this.hornCooldown - dt);
-    if (!this.started || !this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineGain) return;
+    if (!this.started || !this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineGain || !this.engineFilter) return;
     const t = this.ctx.currentTime;
     const levelNode = (this.engineGain as unknown as { _level: GainNode })._level;
 
@@ -127,23 +135,34 @@ export class AudioEngine {
     }
 
     const ratio = Math.min(1.3, speedMs / 88);
+    // Soundproofing inside cabin lowers high-frequency harshness slightly
+    const tunnelResonance = zone === 'tunnel' ? 1.4 : 1.0;
+    const cabinDamp = inCabin ? 0.65 : 1.0;
+    this.engineFilter.frequency.setTargetAtTime((340 + ratio * 280) * cabinDamp * (zone === 'tunnel' ? 1.25 : 1.0), t, 0.08);
     this.engineOsc.frequency.setTargetAtTime(52 + ratio * 185 + (isBoosting ? 42 : 0), t, 0.06);
     this.engineSubOsc.frequency.setTargetAtTime(104 + ratio * 370 + (isBoosting ? 90 : 0), t, 0.06);
-    levelNode.gain.setTargetAtTime(0.05 + ratio * 0.1 + (isBoosting ? 0.06 : 0), t, 0.08);
+    levelNode.gain.setTargetAtTime((0.05 + ratio * 0.1 + (isBoosting ? 0.05 : 0)) * tunnelResonance * cabinDamp, t, 0.08);
 
-    // Subtle rhythmic metallic rail-joint clackety-clack
     if (speedMs > 8) {
       this.clackTimer -= dt;
       if (this.clackTimer <= 0) {
-        this.playRailClack(Math.min(1, ratio));
-        // Interval scales realistically with speed (~22m rail section)
+        this.playRailClack(Math.min(1, ratio) * cabinDamp * (zone === 'bridge' ? 1.25 : 1.0));
         this.clackTimer = Math.max(0.16, 22 / Math.max(12, speedMs));
       }
     }
 
-    // Subtle pneumatic brake hiss when braking at speed
     if (isBraking && speedMs > 12 && Math.random() < dt * 8) {
       this.playBrakeHiss();
+    }
+
+    if (crossingBellActive) {
+      this.bellTimer -= dt;
+      if (this.bellTimer <= 0) {
+        this.playCrossingBell();
+        this.bellTimer = 0.42;
+      }
+    } else {
+      this.bellTimer = 0;
     }
   }
 
@@ -188,6 +207,55 @@ export class AudioEngine {
     src.stop(t + 0.15);
   }
 
+  public playCrossingBell(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 1420;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.25);
+  }
+
+  public playSignalWarning(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    for (const [freq, delay] of [[987.77, 0], [783.99, 0.12]] as const) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.11, t + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, t + delay + 0.16);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t + delay);
+      osc.stop(t + delay + 0.18);
+    }
+  }
+
+  public playStationChime(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    for (const [freq, delay] of [[523.25, 0], [659.25, 0.18], [783.99, 0.36]] as const) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.1, t + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, t + delay + 0.35);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t + delay);
+      osc.stop(t + delay + 0.38);
+    }
+  }
+
   public playTrackSwitch(): void {
     if (!this.ctx || !this.sfxGain) return;
     const t = this.ctx.currentTime;
@@ -202,6 +270,21 @@ export class AudioEngine {
     g.connect(this.sfxGain);
     osc.start(t);
     osc.stop(t + 0.13);
+  }
+
+  public playSwitchLockedBuzz(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.value = 140;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.06, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.12);
   }
 
   public playBoost(): void {
@@ -228,7 +311,6 @@ export class AudioEngine {
     if (!this.ctx || !this.sfxGain || this.hornCooldown > 0) return;
     this.hornCooldown = 0.7;
     const t = this.ctx.currentTime;
-    // Classic European dual-tone express horn (D#4 + F#4)
     for (const freq of [311.13, 369.99]) {
       const osc = this.ctx.createOscillator();
       osc.type = 'sawtooth';

@@ -12,43 +12,37 @@ import type {
 export const TRACK_CONFIG = {
   id: 'mountain-express',
   name: 'Mountain Express',
-  length: 3400, // meters point-to-point express corridor
-  laneCount: 4,
-  laneSpacing: 4.9, // meters between track centers (generous for sleek visual clarity)
-  railGauge: 1.435, // standard international railway gauge in meters
+  length: 4200, // meters dynamic corridor with junctions, stations & crossings
+  laneCount: 4, // max coordinate tracks (0..3); active count dynamically varies 2..4!
+  laneSpacing: 4.9, // meters between track centers
+  railGauge: 1.435, // standard international railway gauge
   railHeight: 0.18,
   ballastHeight: 0.42,
-  trainLength: 38, // approximate total articulated consist length (used for collisions)
-  carCount: 3, // locomotive + 2 articulated coaches
-  checkpointCount: 4,
-  boostSpeedMultiplier: 1.28,
+  trainLength: 38, // articulated 3-car consist length
+  carCount: 3,
+  checkpointCount: 5,
+  boostSpeedMultiplier: 1.26,
   boostDrainPerSecond: 30,
   boostPassiveRegen: 6.5,
-  boostDraftRegen: 10,
+  boostDraftRegen: 11,
   maxDraftBonus: 0.085,
   physicsStep: 1 / 60,
   maxFrameDt: 0.05,
 } as const;
 
 export const MOUNTAIN_EXPRESS_ZONES: TrackZone[] = [
-  { start: 680, end: 940, type: 'bridge', name: 'Eagle Gorge Viaduct' },
-  { start: 1320, end: 1620, type: 'tunnel', name: 'Ironspine Tunnel' },
-  { start: 2150, end: 2440, type: 'bridge', name: 'Alpine River Crossing' },
-  { start: 2740, end: 2990, type: 'tunnel', name: 'Summit Bore Tunnel' },
+  { start: 680, end: 1140, type: 'bridge', name: 'Eagle Gorge Viaduct' },
+  { start: 2040, end: 2260, type: 'tunnel', name: 'Ironspine Tunnel' },
+  { start: 3500, end: 3740, type: 'tunnel', name: 'Summit Bore Tunnel' },
+  { start: 3740, end: 3855, type: 'bridge', name: 'Alpine River Crossing' },
 ];
 
 export const MOUNTAIN_EXPRESS_OBSTACLES: TrackObstacle[] = [
-  { id: 'obs-1', distance: 520, lane: 1, length: 85, type: 'maintenance', speedFactor: 0.56 },
-  { id: 'obs-2', distance: 840, lane: 2, length: 90, type: 'speed_limit', speedFactor: 0.62 },
-  { id: 'obs-3', distance: 1120, lane: 0, length: 95, type: 'maintenance', speedFactor: 0.55 },
-  { id: 'obs-4', distance: 1160, lane: 3, length: 80, type: 'speed_limit', speedFactor: 0.64 },
-  { id: 'obs-5', distance: 1470, lane: 1, length: 100, type: 'maintenance', speedFactor: 0.54 },
-  { id: 'obs-6', distance: 1850, lane: 2, length: 95, type: 'maintenance', speedFactor: 0.55 },
-  { id: 'obs-7', distance: 1920, lane: 0, length: 85, type: 'speed_limit', speedFactor: 0.63 },
-  { id: 'obs-8', distance: 2290, lane: 3, length: 90, type: 'speed_limit', speedFactor: 0.6 },
-  { id: 'obs-9', distance: 2580, lane: 1, length: 100, type: 'maintenance', speedFactor: 0.53 },
-  { id: 'obs-10', distance: 2870, lane: 2, length: 90, type: 'maintenance', speedFactor: 0.55 },
-  { id: 'obs-11', distance: 3120, lane: 0, length: 80, type: 'speed_limit', speedFactor: 0.62 },
+  { id: 'obs-1', distance: 920, lane: 2, length: 90, type: 'speed_limit', speedFactor: 0.65 },
+  { id: 'obs-2', distance: 1440, lane: 1, length: 85, type: 'maintenance', speedFactor: 0.56 },
+  { id: 'obs-3', distance: 2780, lane: 0, length: 90, type: 'maintenance', speedFactor: 0.55 },
+  { id: 'obs-4', distance: 2820, lane: 3, length: 85, type: 'speed_limit', speedFactor: 0.64 },
+  { id: 'obs-5', distance: 3580, lane: 1, length: 95, type: 'speed_limit', speedFactor: 0.62 },
 ];
 
 export const TRAIN_ROSTER: TrainSpec[] = [
@@ -81,7 +75,7 @@ export const TRAIN_ROSTER: TrainSpec[] = [
     stats: {
       maxSpeed: 86,
       acceleration: 15.8,
-      braking: 25.0,
+      braking: 25.5,
       handling: 1.12,
       stability: 0.94,
     },
@@ -123,7 +117,7 @@ export const TRAIN_ROSTER: TrainSpec[] = [
     stats: {
       maxSpeed: 85,
       acceleration: 15.4,
-      braking: 26.0,
+      braking: 26.5,
       handling: 1.15,
       stability: 0.96,
     },
@@ -148,17 +142,17 @@ export const AI_NAMES = [
 export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
   easy: {
     label: 'Easy',
-    description: 'Forgiving pace, great for learning lane switches & boost timing.',
+    description: 'Forgiving pace, ideal for learning junctions, signals & station stops.',
     aiSpeedScale: 0.83,
     aiAccelScale: 0.84,
-    aiReactionInterval: 0.8,
+    aiReactionInterval: 0.75,
     aiBoostThreshold: 72,
     aiRubberBandStrength: 0.14,
     aiHazardAvoidance: 0.65,
   },
   medium: {
     label: 'Medium',
-    description: 'Balanced express racing with active AI overtaking.',
+    description: 'Balanced express racing with active junction routing & signalling.',
     aiSpeedScale: 0.92,
     aiAccelScale: 0.94,
     aiReactionInterval: 0.45,
@@ -168,7 +162,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
   },
   hard: {
     label: 'Hard',
-    description: 'Aggressive high-speed packs that punish missed switches.',
+    description: 'Aggressive high-speed packs that hunt green blocks & apex lines.',
     aiSpeedScale: 0.985,
     aiAccelScale: 1.0,
     aiReactionInterval: 0.25,
@@ -178,7 +172,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyLevel, DifficultyConfig> = {
   },
   expert: {
     label: 'Expert',
-    description: 'Precision apex racing—drafting and boost mastery required.',
+    description: 'Precision railway simulation—signal mastery & clean turnouts required.',
     aiSpeedScale: 1.025,
     aiAccelScale: 1.05,
     aiReactionInterval: 0.16,
@@ -231,14 +225,15 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
   },
 };
 
-export const CAMERA_ORDER: CameraMode[] = ['chase', 'cabin', 'front', 'side', 'cinematic'];
+export const CAMERA_ORDER: CameraMode[] = ['close', 'wide', 'cabin', 'front', 'side', 'elevated'];
 
 export const CAMERA_LABELS: Record<CameraMode, string> = {
-  chase: 'Chase',
+  close: 'Close Chase',
+  wide: 'Wide Cine',
+  cabin: 'Driver Cabin',
   front: 'Nose Cam',
   side: 'Side Track',
-  cabin: 'Driver Cabin',
-  cinematic: 'Cinematic',
+  elevated: 'Elevated',
 };
 
 export function getLaneOffsetX(lanePosition: number): number {
@@ -248,4 +243,8 @@ export function getLaneOffsetX(lanePosition: number): number {
 
 export function msToKmh(speedMs: number): number {
   return Math.max(0, speedMs * 3.6);
+}
+
+export function kmhToMs(speedKmh: number): number {
+  return Math.max(0, speedKmh / 3.6);
 }

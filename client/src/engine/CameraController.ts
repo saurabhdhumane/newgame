@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import type { CameraMode, RacerState } from '../shared/types';
-import type { TrackSystem } from './TrackSystem';
 import { getLaneOffsetX } from '../shared/constants';
+import type { CameraMode, RacerState } from '../shared/types';
+import { getUpcomingJunction } from './RailNetwork';
+import type { TrackSystem } from './TrackSystem';
 
 export class CameraController {
   private currentPos = new THREE.Vector3(0, 12, 40);
   private currentLook = new THREE.Vector3(0, 3, -30);
-  private currentFov = 60;
+  private currentFov = 58;
   private initialized = false;
   private orbitTime = 0;
 
@@ -16,8 +17,7 @@ export class CameraController {
 
   public updateMenuOrbit(camera: THREE.PerspectiveCamera, track: TrackSystem, dt: number): void {
     this.orbitTime += dt;
-    // Frame the gleaming 4-train consist on the starting line with alpine valley & sky behind
-    const smp = track.sampleTrack(12);
+    const smp = track.sampleTrack(14);
     const sway = Math.sin(this.orbitTime * 0.22);
 
     const desiredPos = smp.position
@@ -60,100 +60,104 @@ export class CameraController {
 
     const speedRatio = Math.min(1.25, player.speed / Math.max(1, player.trainSpec.stats.maxSpeed));
     const inTunnel = player.zone === 'tunnel';
+    const onBridge = player.zone === 'bridge';
+    const atStation = player.zone === 'station';
+    const nearJunction = getUpcomingJunction(player.distance, 180) !== null;
+    const curveFactor = Math.min(1, Math.abs(player.curvature) * 70);
+
+    // Contextual smart distance boost (zooms out gracefully on speed, turns, junctions & bridges)
+    const contextZoom =
+      (nearJunction ? 6 : 0) +
+      curveFactor * 5 +
+      (onBridge ? 4 : 0) +
+      (atStation ? 2.5 : 0);
 
     let targetPos = new THREE.Vector3();
     let targetLook = new THREE.Vector3();
-    let targetFov = 60 + speedRatio * 10 + (player.isBoosting ? 11 : 0);
-    let smoothPos = 8.5;
-    let smoothLook = 12.0;
+    let targetFov = 58 + speedRatio * 9 + (player.isBoosting ? 10 : 0);
+    let smoothPos = 7.5;
+    let smoothLook = 11.0;
 
-    if (mode === 'chase') {
-      // Positioned cleanly behind the 3-car articulated consist (~35m behind lead)
-      const backDist = inTunnel ? 32 : 42 + speedRatio * 4.5;
-      const height = inTunnel ? 5.6 : 7.8 + speedRatio * 0.9;
+    if (mode === 'close') {
+      const backDist = inTunnel ? 32 : 41 + speedRatio * 4 + (nearJunction ? 3 : 0);
+      const height = inTunnel ? 5.3 : 7.3 + speedRatio * 0.6;
       targetPos = trainPos
         .clone()
         .addScaledVector(smp.tangent, -backDist)
         .addScaledVector(smp.up, height)
-        .addScaledVector(smp.right, Math.sin(raceTime * 0.5) * 0.08);
-      targetLook = trainPos
-        .clone()
-        .addScaledVector(smp.tangent, 22)
-        .addScaledVector(smp.up, 2.8);
-      smoothPos = 8.0;
-      smoothLook = 11.5;
-    } else if (mode === 'cabin') {
+        .addScaledVector(smp.right, -player.rollAngle * 14);
+      targetLook = trainPos.clone().addScaledVector(smp.tangent, 24).addScaledVector(smp.up, 2.7);
+      smoothPos = 8.2;
+      smoothLook = 12.0;
+    } else if (mode === 'wide') {
+      const backDist = inTunnel ? 34 : 52 + speedRatio * 14 + contextZoom;
+      const height = inTunnel ? 5.6 : 11.5 + speedRatio * 3.8 + (nearJunction ? 3.5 : 0);
+      const lateralOffset = Math.sin(raceTime * 0.35) * 4.5 + (onBridge ? 6 : 0);
       targetPos = trainPos
         .clone()
-        .addScaledVector(smp.tangent, 7.6)
-        .addScaledVector(smp.up, 3.65);
+        .addScaledVector(smp.tangent, -backDist)
+        .addScaledVector(smp.up, height)
+        .addScaledVector(smp.right, lateralOffset);
+      targetLook = trainPos.clone().addScaledVector(smp.tangent, 30).addScaledVector(smp.up, 2.4);
+      targetFov = 54 + speedRatio * 11 + (player.isBoosting ? 10 : 0);
+      smoothPos = 5.4;
+      smoothLook = 8.5;
+    } else if (mode === 'cabin') {
+      // Driver eye position inside the cockpit looking straight through the windshield
+      const vibY = Math.sin(raceTime * 28) * 0.012 * player.suspensionBounce;
+      const vibX = Math.cos(raceTime * 19) * 0.009 * player.suspensionBounce;
+      targetPos = trainPos
+        .clone()
+        .addScaledVector(smp.tangent, 4.9)
+        .addScaledVector(smp.up, 3.62 + vibY)
+        .addScaledVector(smp.right, vibX);
       targetLook = trainPos
         .clone()
-        .addScaledVector(smp.tangent, 65)
-        .addScaledVector(smp.up, 2.5);
-      targetFov = 64 + speedRatio * 9 + (player.isBoosting ? 10 : 0);
-      smoothPos = 26;
-      smoothLook = 26;
+        .addScaledVector(smp.tangent, 88)
+        .addScaledVector(smp.up, 2.65);
+      targetFov = 62 + speedRatio * 8 + (player.isBoosting ? 9 : 0);
+      smoothPos = 20;
+      smoothLook = 20;
     } else if (mode === 'front') {
       targetPos = trainPos
         .clone()
-        .addScaledVector(smp.tangent, 11.2)
-        .addScaledVector(smp.up, 1.9);
+        .addScaledVector(smp.tangent, 11.4)
+        .addScaledVector(smp.up, 1.85);
       targetLook = trainPos
         .clone()
-        .addScaledVector(smp.tangent, 58)
-        .addScaledVector(smp.up, 1.7);
-      targetFov = 68 + speedRatio * 10 + (player.isBoosting ? 10 : 0);
+        .addScaledVector(smp.tangent, 62)
+        .addScaledVector(smp.up, 1.65);
+      targetFov = 66 + speedRatio * 10 + (player.isBoosting ? 9 : 0);
       smoothPos = 24;
       smoothLook = 24;
     } else if (mode === 'side') {
       const sideSign = player.lanePosition >= 2 ? -1 : 1;
+      const dist = inTunnel ? 6.2 : 21 + speedRatio * 3.5;
       targetPos = trainPos
         .clone()
-        .addScaledVector(smp.right, sideSign * 22)
-        .addScaledVector(smp.tangent, -6)
-        .addScaledVector(smp.up, 5.8);
-      targetLook = trainPos
-        .clone()
-        .addScaledVector(smp.tangent, -8)
-        .addScaledVector(smp.up, 2.6);
+        .addScaledVector(smp.right, sideSign * dist)
+        .addScaledVector(smp.tangent, -5)
+        .addScaledVector(smp.up, inTunnel ? 4.4 : 5.6);
+      targetLook = trainPos.clone().addScaledVector(smp.tangent, -6).addScaledVector(smp.up, 2.5);
       targetFov = 54 + (player.isBoosting ? 6 : 0);
-      smoothPos = 6.5;
+      smoothPos = 6.2;
       smoothLook = 9.0;
     } else {
-      // Cinematic rotating broadcast perspective
-      const phase = Math.floor(raceTime / 4.5) % 3;
-      if (phase === 0) {
-        // Sweeping front-quarter hero shot
-        targetPos = trainPos
-          .clone()
-          .addScaledVector(smp.right, 16)
-          .addScaledVector(smp.tangent, 24)
-          .addScaledVector(smp.up, 7.5);
-        targetLook = trainPos.clone().addScaledVector(smp.tangent, -6).addScaledVector(smp.up, 2.5);
-      } else if (phase === 1) {
-        // High aerial chase
-        targetPos = trainPos
-          .clone()
-          .addScaledVector(smp.tangent, -36)
-          .addScaledVector(smp.right, -14)
-          .addScaledVector(smp.up, 18);
-        targetLook = trainPos.clone().addScaledVector(smp.tangent, 12).addScaledVector(smp.up, 2.0);
-      } else {
-        // Low trackside fly-by chase
-        targetPos = trainPos
-          .clone()
-          .addScaledVector(smp.right, -11)
-          .addScaledVector(smp.tangent, -44)
-          .addScaledVector(smp.up, 4.2);
-        targetLook = trainPos.clone().addScaledVector(smp.tangent, 16).addScaledVector(smp.up, 2.6);
-      }
-      targetFov = 52 + (player.isBoosting ? 7 : 0);
-      smoothPos = 4.2;
-      smoothLook = 7.0;
+      // Elevated overview: clearly shows track splits, upcoming junctions, signals & road crossings!
+      const backDist = inTunnel ? 32 : 48 + speedRatio * 8;
+      const height = inTunnel ? 6.0 : 28 + (nearJunction ? 8 : 0);
+      targetPos = trainPos
+        .clone()
+        .addScaledVector(smp.tangent, -backDist)
+        .addScaledVector(smp.up, height)
+        .addScaledVector(smp.right, 6);
+      targetLook = trainPos.clone().addScaledVector(smp.tangent, 46).addScaledVector(smp.up, 1.5);
+      targetFov = 52;
+      smoothPos = 4.6;
+      smoothLook = 7.2;
     }
 
-    // Gentle high-speed micro-shake only during turbo boost (kept comfortable)
+    // Subtle boost micro-shake outside cabin
     if (player.isBoosting && mode !== 'cabin') {
       const mag = 0.08 * (inTunnel ? 0.5 : 1);
       targetPos.x += (Math.random() - 0.5) * mag;

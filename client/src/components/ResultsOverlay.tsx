@@ -53,8 +53,8 @@ export function ResultsOverlay({ hud, onRestart, onMenu }: ResultsOverlayProps) 
             <div className="result-stat-value">{player.overtakes}</div>
           </div>
           <div className="result-stat-box">
-            <div className="result-stat-label">Contacts</div>
-            <div className="result-stat-value">{player.collisions}</div>
+            <div className="result-stat-label">Stops / SPAD</div>
+            <div className="result-stat-value">{player.stationStops} <span style={{ fontSize: 13, color: player.spadCount > 0 ? '#ff6b5f' : 'var(--text-muted)' }}>/ {player.spadCount}</span></div>
           </div>
         </div>
 

@@ -2,43 +2,38 @@
 
 A high-speed 3D railway racing game built with **React**, **TypeScript**, **Three.js (WebGL)**, and **Web Audio API**.
 
-## Phase 1 Status: Playable Single-Player Prototype
+## Realistic Train Simulation Features
 
-### Implemented Features
-- **Mountain Express 3D Corridor (3.4 km, 4 parallel tracks)**
-  - Smooth spline-based sweeping curves and vertical grades
-  - Continuous crushed-ballast embankment, dual steel rails per lane, instanced sleepers, and overhead catenary gantries with contact wires
-  - 2 concrete-lined railway tunnels (`Ironspine Tunnel`, `Summit Bore Tunnel`) with warm interior lighting
-  - 2 steel truss viaduct bridges (`Eagle Gorge Viaduct`, `Alpine River Crossing`) over alpine rivers
-  - Maintenance & speed-restricted hazard zones with animated amber warning beacons
-  - Golden-hour PBR lighting, procedural sky dome, snow-capped alpine peaks, instanced conifer forests, and drifting clouds
-- **Detailed Articulated PBR Trains**
-  - 3-car consist (aerodynamic bullet locomotive + 2 articulated coaches with gangway bellows) following the spline independently through curves
-  - 4 playable liveries & stat profiles: **Hayabusa V9**, **Apex Eurostar**, **Obsidian Rail GT**, and **Glacier Express**
-  - Rotating bogie wheelsets, glowing headlights (dynamic spotlight inside tunnels), brake lights, pantograph, and turbo boost exhaust plumes
-- **Physics, AI & Game Loop**
-  - Fixed-timestep (`60 Hz`) physics outside React render cycle
-  - Longitudinal power curve, braking, slope grade physics, aerodynamic slipstream drafting, rechargeable turbo boost, and smooth S-curve lane switching with body roll
-  - Intelligent AI rivals across **Easy, Medium, Hard, and Expert** difficulties (hazard avoidance, overtaking, boost management)
-  - Single-player race, Practice run, and Time Trial modes
-- **5 Camera Modes (`C`)**
-  - Chase, Driver Cabin, Nose Cam, Side Track, and Cinematic broadcast angles
+### Implemented
+- **Dynamic Railway Network (`4.2 km` Mountain Express Corridor)**
+  - Track count transitions naturally: **4 → 2 → 3 → 2 → 4 → 2 → 4 tracks** with tapered ballast beds and continuous connected rails/sleepers
+  - **6 physical railway junctions (`J1–J6`)** with S-curve turnout rails, animated orange switch blades, overhead chevron indicators, and route interlocking (switching is only allowed when approaching a junction with a valid alternate route!)
+- **4-Aspect Block Occupancy Signalling (`GREEN / DOUBLE_YELLOW / YELLOW / RED`)**
+  - Real per-block occupancy tracking across all active lanes
+  - Physical colour-light signal masts, HUD signal head, live stopping-distance calculation, braking warnings, cab AWS chimes, and **SPAD (Signal Passed At Danger)** penalties
+- **Passenger Stations & Optional Stop Challenges**
+  - **Summit Village** and **Cascade Valley** stations with concrete platforms, canopy roofs, benches, station buildings, clocks, digital name boards, and waiting passengers
+  - Approach speed restrictions, arrival chimes, and a **+100% Boost Stop Bonus** for halting smoothly at a platform
+- **Active Road Railway Crossings**
+  - **Ironspine Rd Crossing** and **Valley Highway Crossing** with ETA-triggered flashing red lights, warning bells, animated crossing barriers swinging down before arrival and reopening after clearance, and stopped traffic (cars, buses, trucks)
+- **3D First-Person Driver Cabin (`C`)**
+  - Contoured desk console, live canvas speedometer/limit/brake-pipe pressure gauge, animated throttle lever, illuminated cab-signal lamps, headlight indicator (`L`), A-pillars, and dual moving windshield wipers
+- **6 Intelligent Distance-Based Camera Modes (`C`)**
+  - **Close Chase**, **Wide Cinematic** (auto-zooms on speed/turns/junctions/bridges), **Driver Cabin**, **Nose Cam**, **Side Track**, and **Elevated Overview**
 - **Procedural Web Audio Engine**
-  - Velocity-scaled traction motor hum, rhythmic rail-joint clacks, pneumatic brake hiss, track switch clunk, turbo boost surge, dual-tone express horn (`H`), countdown tones, and finish fanfare
-  - Separate volume sliders for Master, Engine & Rails, Effects & Horn, and Ambient Score
-- **Modern Motorsport UI**
-  - Live 3D orbiting backdrop on the main menu
-  - Racing HUD with digital speedometer, boost bar, live standings, track progress bar, SVG minimap, hazard warnings, FPS indicator, and mobile touch controls
-  - Pause menu, settings modal, and podium-style results screen
+  - Traction motor hum, rhythmic rail-joint clacks, tunnel acoustics, cabin soundproofing, air brake hiss, switch blade clunk, switch-locked buzz, AWS signal chime, crossing bell, station chime, express horn (`H`), countdown tones, and finish fanfare
+- **Articulated PBR Trains & Physics**
+  - 4 playable 3-car articulated consists (**Hayabusa V9**, **Apex Eurostar**, **Obsidian Rail GT**, **Glacier Express**) with curve cant/banking, suspension bounce, rotating wheelsets, headlight beam toggle (`L`), slipstream drafting, turbo boost, and intelligent AI routing
 
 ## Controls
 | Action | Desktop | Mobile |
 | --- | --- | --- |
 | Accelerate | `W` / `Up Arrow` | `GAS` button |
 | Brake | `S` / `Down Arrow` | `BRAKE` button |
-| Switch Left / Right Track | `A` / `D` or `Left` / `Right` | `LEFT` / `RIGHT` buttons |
+| Switch Route @ Junction | `A` / `D` or `Left` / `Right` | `SW L` / `SW R` buttons |
 | Turbo Boost | `Space` | `BOOST` button |
-| Cycle Camera | `C` | Camera button |
+| Cycle Camera (6 Modes) | `C` | Camera button |
+| Toggle Headlights | `L` | Lamp button |
 | Express Horn | `H` | `HORN` button |
 | Pause / Settings | `ESC` | Pause button |
 

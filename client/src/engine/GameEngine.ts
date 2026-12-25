@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   AI_NAMES,
+  CAMERA_LABELS,
   CAMERA_ORDER,
   GRAPHICS_PRESETS,
   MOUNTAIN_EXPRESS_OBSTACLES,
@@ -13,18 +14,37 @@ import type {
   CameraMode,
   GameModeId,
   GameSettings,
+  HudCrossingInfo,
+  HudJunctionInfo,
   HudSnapshot,
+  HudStationInfo,
   InputState,
+  JunctionState,
   MinimapPoint,
   RacePhase,
   RacerState,
+  RoadCrossingState,
+  SignalState,
+  StationState,
   ZoneType,
 } from '../shared/types';
 import { AudioEngine } from './AudioEngine';
+import { buildDriverCabin, type DriverCabin } from './CabinBuilder';
 import { CameraController } from './CameraController';
 import { EnvironmentBuilder } from './EnvironmentBuilder';
 import { createInitialRacers, stepPhysics } from './Physics';
 import { createTextureBundle, type TextureBundle } from './ProceduralTextures';
+import {
+  createInitialCrossingStates,
+  createInitialJunctionStates,
+  createInitialStationStates,
+  evaluateBlockSignals,
+  getActiveLanesAt,
+  getAvailableDirections,
+  getUpcomingCrossing,
+  getUpcomingJunction,
+  getUpcomingStation,
+} from './RailNetwork';
 import { TrackSystem } from './TrackSystem';
 import { CAR_FOLLOW_OFFSETS, buildTrainVisual, type TrainVisual } from './TrainBuilder';
 
@@ -41,6 +61,7 @@ export class GameEngine {
   private renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly cabin: DriverCabin;
   private readonly textures: TextureBundle;
   private track: TrackSystem;
   private env: EnvironmentBuilder;
@@ -50,8 +71,13 @@ export class GameEngine {
   private settings: GameSettings;
   private phase: RacePhase = 'menu';
   private mode: GameModeId = 'singleplayer';
-  private cameraMode: CameraMode = 'chase';
+  private cameraMode: CameraMode = 'close';
   private racers: RacerState[] = [];
+  private junctions: Record<string, JunctionState> = createInitialJunctionStates();
+  private stations: Record<string, StationState> = createInitialStationStates();
+  private crossings: Record<string, RoadCrossingState> = createInitialCrossingStates();
+  private latestSignals: SignalState[] = [];
+
   private trainVisuals = new Map<string, TrainVisual>();
   private sparks: SparkParticle[] = [];
   private sparkGroup = new THREE.Group();
@@ -72,12 +98,12 @@ export class GameEngine {
   private lastPlayerRank = 1;
   private resizeObserver: ResizeObserver;
 
-  // Live input state
   private keysDown = new Set<string>();
   private touchInput: Partial<InputState> = {};
   private queuedLeft = false;
   private queuedRight = false;
   private hornQueued = false;
+  private lightsToggleQueued = false;
 
   constructor(
     container: HTMLElement,
@@ -103,7 +129,11 @@ export class GameEngine {
     container.appendChild(this.renderer.domElement);
 
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.35, 1800);
+    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.25, 1900);
+    // Attach first-person 3D driver cabin directly to camera rig (shown only in 'cabin' view)
+    this.cabin = buildDriverCabin();
+    this.camera.add(this.cabin.group);
+    this.scene.add(this.camera);
 
     this.textures = createTextureBundle();
     this.track = new TrackSystem(this.textures);
@@ -115,7 +145,6 @@ export class GameEngine {
     this.scene.add(this.sparkGroup);
     this.initSparkPool();
 
-    // Populate showcase train consist on the start grid for the live 3D menu backdrop
     this.setupRacers('singleplayer');
     this.syncTrainMeshes();
 
@@ -151,11 +180,7 @@ export class GameEngine {
     for (const p of this.sparks) {
       if (p.life > 0) continue;
       p.mesh.position.copy(worldPos);
-      p.vel.set(
-        (Math.random() - 0.5) * 14,
-        2.5 + Math.random() * 8,
-        (Math.random() - 0.5) * 14,
-      );
+      p.vel.set((Math.random() - 0.5) * 14, 2.5 + Math.random() * 8, (Math.random() - 0.5) * 14);
       p.maxLife = 0.25 + Math.random() * 0.25;
       p.life = p.maxLife;
       p.mesh.visible = true;
@@ -188,15 +213,12 @@ export class GameEngine {
   private setupRacers(mode: GameModeId): void {
     this.mode = mode;
     this.clearTrainMeshes();
-    const playerTrain =
-      TRAIN_ROSTER.find((t) => t.id === this.settings.selectedTrainId) ?? TRAIN_ROSTER[0];
-    this.racers = createInitialRacers(
-      this.settings.playerName,
-      playerTrain,
-      TRAIN_ROSTER,
-      AI_NAMES,
-      mode,
-    );
+    const playerTrain = TRAIN_ROSTER.find((t) => t.id === this.settings.selectedTrainId) ?? TRAIN_ROSTER[0];
+    this.racers = createInitialRacers(this.settings.playerName, playerTrain, TRAIN_ROSTER, AI_NAMES, mode);
+    this.junctions = createInitialJunctionStates();
+    this.stations = createInitialStationStates();
+    this.crossings = createInitialCrossingStates();
+    this.latestSignals = evaluateBlockSignals(this.racers);
 
     for (const r of this.racers) {
       const visual = buildTrainVisual(r.trainSpec, this.textures, r.isPlayer);
@@ -212,7 +234,9 @@ export class GameEngine {
     this.callout = null;
     this.queuedLeft = false;
     this.queuedRight = false;
+    this.lightsToggleQueued = false;
     this.updateStartSignals(3);
+    this.track.updateRailwayVisuals(this.latestSignals, this.junctions, this.crossings);
   }
 
   public startRace(mode: GameModeId = 'singleplayer'): void {
@@ -250,7 +274,7 @@ export class GameEngine {
   public cycleCamera(): void {
     const idx = CAMERA_ORDER.indexOf(this.cameraMode);
     this.cameraMode = CAMERA_ORDER[(idx + 1) % CAMERA_ORDER.length];
-    this.showCallout(`CAMERA: ${this.cameraMode.toUpperCase()}`, 'neutral', 1.4);
+    this.showCallout(`CAMERA · ${CAMERA_LABELS[this.cameraMode].toUpperCase()}`, 'neutral', 1.4);
     this.emitHudSnapshot();
   }
 
@@ -262,6 +286,10 @@ export class GameEngine {
   public triggerHorn(): void {
     this.audio.unlock();
     this.audio.playHorn();
+  }
+
+  public toggleLights(): void {
+    this.lightsToggleQueued = true;
   }
 
   public setTouchControl(control: keyof InputState, active: boolean): void {
@@ -276,6 +304,10 @@ export class GameEngine {
     }
     if (control === 'horn' && active) {
       this.hornQueued = true;
+      return;
+    }
+    if (control === 'toggleLights' && active) {
+      this.lightsToggleQueued = true;
       return;
     }
     this.touchInput[control] = active;
@@ -308,16 +340,11 @@ export class GameEngine {
   }
 
   private updateStartSignals(countdownVal: number): void {
-    // 3 red lights turn off / glow green on GO
     this.track.startSignalLights.forEach((lamp, i) => {
       const mat = lamp.material as THREE.MeshBasicMaterial;
-      if (countdownVal <= 0) {
-        mat.color.setHex(0x28e070);
-      } else if (i < 4 - countdownVal) {
-        mat.color.setHex(0xff3b2f);
-      } else {
-        mat.color.setHex(0x3a1414);
-      }
+      if (countdownVal <= 0) mat.color.setHex(0x28e070);
+      else if (i < 4 - countdownVal) mat.color.setHex(0xff3b2f);
+      else mat.color.setHex(0x3a1414);
     });
   }
 
@@ -340,13 +367,8 @@ export class GameEngine {
     ) {
       e.preventDefault();
     }
-
     if (e.repeat) return;
-
-    // Ignore hotkeys while typing in player name input
-    if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') {
-      return;
-    }
+    if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
 
     this.keysDown.add(code);
 
@@ -360,6 +382,10 @@ export class GameEngine {
     }
     if (code === 'KeyH' && (this.phase === 'racing' || this.phase === 'countdown')) {
       this.hornQueued = true;
+      return;
+    }
+    if (code === 'KeyL' && (this.phase === 'racing' || this.phase === 'countdown')) {
+      this.lightsToggleQueued = true;
       return;
     }
     if ((code === 'KeyA' || code === 'ArrowLeft') && (this.phase === 'racing' || this.phase === 'countdown')) {
@@ -384,22 +410,18 @@ export class GameEngine {
 
   private consumeInputState(): InputState {
     const input: InputState = {
-      accelerate:
-        this.keysDown.has('KeyW') ||
-        this.keysDown.has('ArrowUp') ||
-        Boolean(this.touchInput.accelerate),
-      brake:
-        this.keysDown.has('KeyS') ||
-        this.keysDown.has('ArrowDown') ||
-        Boolean(this.touchInput.brake),
+      accelerate: this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') || Boolean(this.touchInput.accelerate),
+      brake: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') || Boolean(this.touchInput.brake),
       leftPressed: this.queuedLeft,
       rightPressed: this.queuedRight,
       boost: this.keysDown.has('Space') || Boolean(this.touchInput.boost),
       horn: this.hornQueued,
+      toggleLights: this.lightsToggleQueued,
     };
     this.queuedLeft = false;
     this.queuedRight = false;
     this.hornQueued = false;
+    this.lightsToggleQueued = false;
     return input;
   }
 
@@ -409,7 +431,6 @@ export class GameEngine {
       if (!vis) continue;
 
       const lat = getLaneOffsetX(r.lanePosition);
-      // Place each car independently along the spline so the articulated consist bends naturally through curves!
       vis.cars.forEach((car, carIdx) => {
         const carS = r.distance - CAR_FOLLOW_OFFSETS[carIdx];
         const smp = this.track.sampleTrack(carS);
@@ -419,8 +440,14 @@ export class GameEngine {
         car.quaternion.setFromRotationMatrix(orient);
       });
 
-      vis.updateEffects(r.wheelRotation, r.isBoosting, r.isBraking, r.zone === 'tunnel');
+      vis.updateEffects(r.wheelRotation, r.isBoosting, r.isBraking, r.zone === 'tunnel', r.headlightsOn);
     }
+  }
+
+  private isCrossingBellNear(distance: number): boolean {
+    const c = getUpcomingCrossing(distance, 180);
+    if (!c) return false;
+    return Boolean(this.crossings[c.crossing.id]?.bellActive);
   }
 
   private loop = (timestamp: number): void => {
@@ -429,7 +456,6 @@ export class GameEngine {
     this.lastTimestamp = timestamp;
     const dt = Math.min(rawDt, TRACK_CONFIG.maxFrameDt);
 
-    // FPS rolling measurement
     this.fpsSamples++;
     this.fpsAccum += rawDt;
     if (this.fpsAccum >= 0.5) {
@@ -438,7 +464,6 @@ export class GameEngine {
       this.fpsAccum = 0;
     }
 
-    // Ambient beacon pulse & clouds even on menu/pause
     this.beaconPulseTime += dt;
     const beaconBright = 0.65 + Math.sin(this.beaconPulseTime * 8) * 0.35;
     for (const b of this.track.hazardBeacons) {
@@ -451,11 +476,13 @@ export class GameEngine {
     }
 
     const player = this.racers.find((r) => r.isPlayer);
+    const inCabinView = this.cameraMode === 'cabin' && (this.phase === 'countdown' || this.phase === 'racing');
 
     if (this.phase === 'menu') {
       this.env.update(dt);
       this.cameraCtrl.updateMenuOrbit(this.camera, this.track, dt);
-      this.audio.updateRunningAudio(0, false, false, false, dt);
+      this.cabin.group.visible = false;
+      this.audio.updateRunningAudio(0, false, false, false, 'normal', false, false, dt);
     } else if (this.phase === 'countdown') {
       this.env.update(dt);
       this.countdownTimer -= dt;
@@ -463,21 +490,23 @@ export class GameEngine {
       if (ceilVal < this.lastCountdownInt && ceilVal >= 0) {
         this.lastCountdownInt = ceilVal;
         this.updateStartSignals(ceilVal);
-        if (ceilVal >= 1 && ceilVal <= 3) {
-          this.audio.playCountdownBeep(false);
-        } else if (ceilVal === 0) {
+        if (ceilVal >= 1 && ceilVal <= 3) this.audio.playCountdownBeep(false);
+        else if (ceilVal === 0) {
           this.audio.playCountdownBeep(true);
-          this.showCallout('GO!', 'accent', 1.2);
+          this.showCallout('GREEN SIGNAL · GO!', 'accent', 1.3);
           this.phase = 'racing';
         }
       }
       if (player) {
         this.cameraCtrl.updateRaceCamera(this.camera, this.track, player, this.cameraMode, this.raceTime, dt);
+        this.cabin.update(player, this.beaconPulseTime, inCabinView);
       }
-      this.audio.updateRunningAudio(8, false, false, true, dt);
+      this.audio.updateRunningAudio(8, false, false, true, 'normal', inCabinView, false, dt);
     } else if (this.phase === 'racing') {
       this.env.update(dt);
       this.accumulator += dt;
+      const sim = { junctions: this.junctions, stations: this.stations, crossings: this.crossings };
+
       while (this.accumulator >= TRACK_CONFIG.physicsStep) {
         this.raceTime += TRACK_CONFIG.physicsStep;
         const input = this.consumeInputState();
@@ -490,20 +519,44 @@ export class GameEngine {
           this.raceTime,
           TRACK_CONFIG.physicsStep,
           MOUNTAIN_EXPRESS_OBSTACLES,
+          sim,
         );
+        this.latestSignals = events.signals;
 
-        if (events.laneSwitched.includes('player')) {
+        if (events.junctionSwitched.length > 0 && player) {
           this.audio.playTrackSwitch();
+          this.showCallout(`SWITCH LINED · ${player.pendingJunctionDir.toUpperCase()}`, 'accent', 1.5);
+        } else if (events.noJunctionWarning) {
+          this.audio.playSwitchLockedBuzz();
+          this.showCallout('NO SWITCH AHEAD', 'neutral', 1.1);
+        }
+        if (events.missedJunctionWarning) {
+          this.showCallout(`MISSED TURNOUT · ${events.missedJunctionWarning.toUpperCase()}`, 'warning', 2.0);
+        }
+        if (events.lightsToggled && player) {
+          this.showCallout(`HEADLIGHTS ${player.headlightsOn ? 'ON' : 'OFF'}`, 'neutral', 1.2);
+        }
+        if (events.restrictiveSignalWarning) {
+          this.audio.playSignalWarning();
+        }
+        if (events.spadTriggered) {
+          this.audio.playCollision();
+          this.showCallout('SPAD! RED SIGNAL PENALTY', 'warning', 2.4);
+        }
+        if (events.stationArrived) {
+          this.audio.playStationChime();
+          this.showCallout(`APPROACHING ${events.stationArrived.toUpperCase()}`, 'neutral', 2.2);
+        }
+        if (events.stationStopCompleted) {
+          this.audio.playStationChime();
+          this.showCallout(`STATION STOP BONUS · +BOOST`, 'accent', 2.4);
         }
         if (events.boostStarted.includes('player')) {
           this.audio.playBoost();
         }
         if (events.collisionPairs.some(([a, b]) => a === 'player' || b === 'player')) {
           this.audio.playCollision();
-          if (player) {
-            const pPos = this.track.getLaneWorldPoint(player.distance, player.lanePosition, 1.5);
-            this.spawnSparks(pPos, 10);
-          }
+          if (player) this.spawnSparks(this.track.getLaneWorldPoint(player.distance, player.lanePosition, 1.5), 10);
         }
         for (const fin of events.finishedRacers) {
           if (fin.isPlayer) {
@@ -511,14 +564,14 @@ export class GameEngine {
             this.audio.playFinishFanfare(fin.rank === 1);
           }
         }
-
         this.accumulator -= TRACK_CONFIG.physicsStep;
       }
 
       if (player) {
         if (player.zone !== this.lastPlayerZone) {
-          if (player.zone === 'tunnel') this.showCallout('TUNNEL AHEAD', 'neutral', 1.6);
-          else if (player.zone === 'bridge') this.showCallout('VIADUCT CROSSING', 'neutral', 1.6);
+          if (player.zone === 'tunnel') this.showCallout('TUNNEL AHEAD', 'neutral', 1.5);
+          else if (player.zone === 'bridge') this.showCallout('VIADUCT CROSSING', 'neutral', 1.5);
+          else if (player.zone === 'crossing') this.showCallout('LEVEL CROSSING', 'warning', 1.3);
           this.lastPlayerZone = player.zone;
         }
         if (player.rank < this.lastPlayerRank && player.distance > 180) {
@@ -527,17 +580,27 @@ export class GameEngine {
         this.lastPlayerRank = player.rank;
 
         if (player.isBoosting && Math.random() < 0.45) {
-          const tailPos = this.track.getLaneWorldPoint(player.distance - 36, player.lanePosition, 1.3);
-          this.spawnSparks(tailPos, 2);
+          this.spawnSparks(this.track.getLaneWorldPoint(player.distance - 36, player.lanePosition, 1.3), 2);
         }
 
         this.cameraCtrl.updateRaceCamera(this.camera, this.track, player, this.cameraMode, this.raceTime, dt);
-        this.audio.updateRunningAudio(player.speed, player.isBoosting, player.isBraking, true, dt);
+        this.cabin.update(player, this.beaconPulseTime, inCabinView);
+        this.audio.updateRunningAudio(
+          player.speed,
+          player.isBoosting,
+          player.isBraking,
+          true,
+          player.zone,
+          inCabinView,
+          this.isCrossingBellNear(player.distance),
+          dt,
+        );
       }
+
       this.syncTrainMeshes();
+      this.track.updateRailwayVisuals(this.latestSignals, this.junctions, this.crossings);
       this.updateSparks(dt);
     } else if (this.phase === 'finished') {
-      // Gentle cinematic victory rollout
       this.env.update(dt);
       const dummyInput: InputState = {
         accelerate: false,
@@ -546,16 +609,18 @@ export class GameEngine {
         rightPressed: false,
         boost: false,
         horn: false,
+        toggleLights: false,
       };
       stepPhysics(this.racers, dummyInput, this.settings.difficulty, this.raceTime, dt, MOUNTAIN_EXPRESS_OBSTACLES);
       this.syncTrainMeshes();
+      this.cabin.group.visible = false;
       this.updateSparks(dt);
       if (player) {
-        this.cameraCtrl.updateRaceCamera(this.camera, this.track, player, 'cinematic', this.raceTime + this.beaconPulseTime, dt);
+        this.cameraCtrl.updateRaceCamera(this.camera, this.track, player, 'wide', this.raceTime + this.beaconPulseTime, dt);
       }
-      this.audio.updateRunningAudio(player?.speed ?? 0, false, false, false, dt);
+      this.audio.updateRunningAudio(player?.speed ?? 0, false, false, false, 'normal', false, false, dt);
     } else if (this.phase === 'paused') {
-      this.audio.updateRunningAudio(0, false, false, false, dt);
+      this.audio.updateRunningAudio(0, false, false, false, 'normal', inCabinView, false, dt);
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -575,11 +640,63 @@ export class GameEngine {
     const checkpointSize = this.track.length / TRACK_CONFIG.checkpointCount;
     const checkpointIndex = Math.max(
       1,
-      Math.min(
-        TRACK_CONFIG.checkpointCount,
-        Math.floor(Math.max(0, player.distance) / checkpointSize) + 1,
-      ),
+      Math.min(TRACK_CONFIG.checkpointCount, Math.floor(Math.max(0, player.distance) / checkpointSize) + 1),
     );
+
+    const activeLanes = getActiveLanesAt(player.distance);
+    const upcomingJ = getUpcomingJunction(player.distance, 260);
+    let junctionInfo: HudJunctionInfo | null = null;
+    if (upcomingJ) {
+      const avail = getAvailableDirections(upcomingJ, player.targetLane);
+      const locked = Boolean(this.junctions[upcomingJ.id]?.locked || player.distance >= upcomingJ.bladeStart);
+      junctionInfo = {
+        id: upcomingJ.id,
+        name: upcomingJ.name,
+        type: upcomingJ.type,
+        distance: Math.max(0, Math.round(upcomingJ.bladeStart - player.distance)),
+        selectedDirection: player.pendingJunctionDir,
+        availableDirections: avail,
+        locked,
+        canSwitchNow: !locked && avail.length > 1,
+      };
+    }
+
+    const upSt = getUpcomingStation(player.distance, 460);
+    let stationInfo: HudStationInfo | null = null;
+    if (upSt) {
+      const stState = this.stations[upSt.station.id];
+      stationInfo = {
+        name: upSt.station.name,
+        distance: Math.round(upSt.dist),
+        isInside: upSt.isInside,
+        stopCompleted: Boolean(stState?.stopCompleted),
+        stoppedProgress: Math.min(1, (stState?.playerStoppedTime ?? 0) / 1.6),
+        speedLimitKmh: upSt.station.speedLimitKmh,
+      };
+    }
+
+    const upCross = getUpcomingCrossing(player.distance, 340);
+    let crossingInfo: HudCrossingInfo | null = null;
+    if (upCross) {
+      crossingInfo = {
+        name: upCross.crossing.name,
+        distance: Math.round(upCross.dist),
+        active: Boolean(this.crossings[upCross.crossing.id]?.warningActive),
+      };
+    }
+
+    const trainStatus: HudSnapshot['trainStatus'] =
+      player.bumpTimer > 0 && player.spadCount > 0
+        ? 'SPAD PENALTY'
+        : player.isBoosting
+          ? 'BOOST'
+          : player.isBraking
+            ? 'BRAKING'
+            : player.speed < 0.8
+              ? 'STOPPED'
+              : player.throttleNotch > 0.35
+                ? 'ACCEL'
+                : 'CRUISE';
 
     const racersSorted = [...this.racers].sort((a, b) => a.rank - b.rank);
 
@@ -591,9 +708,15 @@ export class GameEngine {
       raceTime: this.raceTime,
       speedKmh: Math.round(msToKmh(player.speed)),
       maxSpeedKmh: Math.round(msToKmh(player.trainSpec.stats.maxSpeed * TRACK_CONFIG.boostSpeedMultiplier)),
+      speedLimitKmh: player.speedLimitKmh,
+      isOverspeed: player.isOverspeed,
       boostEnergy: Math.round(player.boostEnergy),
       isBoosting: player.isBoosting,
       isBraking: player.isBraking,
+      throttleNotch: player.throttleNotch,
+      brakePressureBar: player.brakePressureBar,
+      headlightsOn: player.headlightsOn,
+      trainStatus,
       inHazard: player.inHazard,
       hazardAhead: player.hazardAhead,
       hazardAheadDist: player.hazardAheadDist !== null ? Math.round(player.hazardAheadDist) : null,
@@ -604,12 +727,22 @@ export class GameEngine {
       trackLength: this.track.length,
       progress: Math.max(0, Math.min(1, player.distance / this.track.length)),
       currentLane: player.targetLane + 1,
+      activeLaneCount: activeLanes.length,
       laneCount: TRACK_CONFIG.laneCount,
       zone: player.zone,
       cameraMode: this.cameraMode,
       fps: this.currentFps,
       checkpointIndex,
       totalCheckpoints: TRACK_CONFIG.checkpointCount,
+      upcomingSignal: player.upcomingSignalAspect,
+      upcomingSignalDist: player.upcomingSignalDist !== null ? Math.round(player.upcomingSignalDist) : null,
+      stoppingDistance: Math.round(player.stoppingDistance),
+      brakeWarning: player.brakeWarning,
+      spadCount: player.spadCount,
+      stationStops: player.stationStops,
+      upcomingJunction: junctionInfo,
+      upcomingStation: stationInfo,
+      upcomingCrossing: crossingInfo,
       callout: this.callout ? { text: this.callout.text, tone: this.callout.tone } : null,
       racers: racersSorted.map((r) => ({
         id: r.id,
@@ -626,6 +759,8 @@ export class GameEngine {
         topSpeedKmh: Math.round(msToKmh(r.topSpeed)),
         overtakes: r.overtakes,
         collisions: r.collisions,
+        spadCount: r.spadCount,
+        stationStops: r.stationStops,
       })),
       minimapRacers: this.racers.map((r) => {
         const pt = this.track.sampleTrack(r.distance).position;
@@ -650,6 +785,7 @@ export class GameEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    this.cabin.dispose();
     this.audio.dispose();
     this.textures.dispose();
     this.renderer.dispose();

@@ -9,7 +9,7 @@ export interface TrainVisual {
   boostGlowMeshes: THREE.Mesh[];
   brakeLightMeshes: THREE.Mesh[];
   headlightBeam: THREE.SpotLight | null;
-  updateEffects: (wheelRotation: number, isBoosting: boolean, isBraking: boolean, inTunnel: boolean) => void;
+  updateEffects: (wheelRotation: number, isBoosting: boolean, isBraking: boolean, inTunnel: boolean, headlightsOn?: boolean) => void;
 }
 
 const CAR_WIDTH = 3.15;
@@ -383,6 +383,7 @@ export function buildTrainVisual(
     isBoosting: boolean,
     isBraking: boolean,
     inTunnel: boolean,
+    headlightsOn = true,
   ) => {
     for (const w of wheels) {
       w.rotation.x = -wheelRotation;
@@ -399,7 +400,7 @@ export function buildTrainVisual(
       m.color.setHex(isBraking ? 0xff2a1a : 0x9c1e1e);
     }
     if (headlightBeam) {
-      headlightBeam.intensity = inTunnel ? 32 : 4;
+      headlightBeam.intensity = !headlightsOn ? 0 : inTunnel ? 32 : 5;
     }
   };
 

@@ -1144,3 +1144,172 @@ body,
     display: none;
   }
 }
+
+/* Realistic Railway Simulation Telemetry Widgets */
+.signal-widget {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-glass-strong);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(10px);
+}
+
+.signal-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 4px;
+  border-radius: 5px;
+  background: #0e1217;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.sig-lamp {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #232a32;
+}
+
+.sig-lamp.red {
+  background: #ff2b20;
+  box-shadow: 0 0 8px rgba(255, 43, 32, 0.85);
+}
+
+.sig-lamp.yellow {
+  background: #ffbe2e;
+  box-shadow: 0 0 8px rgba(255, 190, 46, 0.8);
+}
+
+.sig-lamp.green {
+  background: #26e878;
+  box-shadow: 0 0 8px rgba(38, 232, 120, 0.78);
+}
+
+.signal-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.signal-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+.signal-dist {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.brake-alert {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #ff5b4d;
+  animation: pulseAlert 0.65s infinite alternate;
+}
+
+@keyframes pulseAlert {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
+
+.junction-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--surface-glass-strong);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.junction-banner.switchable {
+  border-color: var(--accent-amber);
+}
+
+.junc-dist {
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
+.junc-arrows {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.junc-dir {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.junc-dir.active {
+  background: var(--accent-amber);
+  color: #101419;
+  font-weight: 700;
+}
+
+.junc-hint {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(244, 162, 44, 0.22);
+  color: var(--accent-amber);
+}
+
+.station-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: rgba(20, 32, 44, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-primary);
+}
+
+.station-limit {
+  color: var(--accent-amber);
+}
+
+.station-done {
+  color: var(--accent-emerald);
+  font-weight: 700;
+}
+
+.speed-limit-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-secondary);
+  align-self: center;
+}
+
+.speed-limit-pill.over {
+  background: rgba(214, 61, 48, 0.9);
+  color: #fff;
+}
+
+.speed-value.overspeed {
+  color: #ff6b5f;
+}
