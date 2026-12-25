@@ -185,3 +185,22 @@ describe('Railway Rush 3D — Ultra Realistic Graphics & Simulation Suite', () =
     expect(racers[0].rank).toBe(1);
   });
 });
+
+import { getBiomeAt } from '../BiomeSystem';
+
+describe('BiomeSystem & Expanded Modes', () => {
+  it('transitions smoothly across all 6 geographical biomes over 6.0 km', () => {
+    expect(getBiomeAt(200).id).toBe('alpine');
+    expect(getBiomeAt(1600).id).toBe('forest');
+    expect(getBiomeAt(2800).id).toBe('farmland');
+    expect(getBiomeAt(3900).id).toBe('desert');
+    expect(getBiomeAt(4900).id).toBe('city');
+    expect(getBiomeAt(5700).id).toBe('coastal');
+  });
+
+  it('spawns zero AI opponents in Free Drive solo exploration mode', () => {
+    const racers = createInitialRacers('Explorer', TRAIN_ROSTER[0], TRAIN_ROSTER, AI_NAMES, 'freedrive');
+    expect(racers).toHaveLength(1);
+    expect(racers[0].isPlayer).toBe(true);
+  });
+});

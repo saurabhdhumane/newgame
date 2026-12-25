@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { MOUNTAIN_EXPRESS_ZONES, TRACK_CONFIG } from '../shared/constants';
 import type { GraphicsQuality } from '../shared/types';
+import { sampleBlendedBiomeColor } from './BiomeSystem';
 import type { TextureBundle } from './ProceduralTextures';
 import { computeTrackCenterline, type TrackSystem } from './TrackSystem';
 import { VegetationBuilder } from './VegetationBuilder';
+import { WaterSystem } from './WaterSystem';
+import { WildlifeAndTraffic } from './WildlifeAndTraffic';
 import { WorldChunks } from './WorldChunks';
+import type { RoadCrossingState } from '../shared/types';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -29,6 +33,8 @@ export class EnvironmentBuilder {
   public readonly group = new THREE.Group();
   public readonly sunLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
+  public readonly waterSystem: WaterSystem;
+  public readonly wildlifeAndTraffic: WildlifeAndTraffic;
   private readonly cloudGroup = new THREE.Group();
   private readonly vegetation: VegetationBuilder;
   private readonly worldChunks: WorldChunks;
@@ -72,9 +78,17 @@ export class EnvironmentBuilder {
     this.vegetation = new VegetationBuilder(track, textures, quality, (s, lat) => this.computeTerrainHeight(s, lat));
     this.group.add(this.vegetation.group);
 
-    // Chunk-based streaming railway infrastructure, alpine villages & soaring birds
+    // Chunk-based streaming railway infrastructure, villages, farms, city skyline & soaring birds
     this.worldChunks = new WorldChunks(track, textures, (s, lat) => this.computeTerrainHeight(s, lat));
     this.group.add(this.worldChunks.group);
+
+    // GLSL animated rivers, alpine lake, twin waterfall, reservoir & coastal sea
+    this.waterSystem = new WaterSystem(track);
+    this.group.add(this.waterSystem.group);
+
+    // Living wildlife (deer, cows, butterflies) & moving road traffic obeying crossings
+    this.wildlifeAndTraffic = new WildlifeAndTraffic(track, (s, lat) => this.computeTerrainHeight(s, lat));
+    this.group.add(this.wildlifeAndTraffic.group);
   }
 
   public computeTerrainHeight(s: number, lat: number): number {
@@ -103,10 +117,6 @@ export class EnvironmentBuilder {
     const uvs: number[] = [];
     const colors: number[] = [];
     const indices: number[] = [];
-
-    const colMeadow = new THREE.Color(0x526b3e);
-    const colScree = new THREE.Color(0x6e736c);
-    const colSnow = new THREE.Color(0xe1e8ed);
     const colTmp = new THREE.Color();
 
     let rows = 0;
@@ -122,9 +132,7 @@ export class EnvironmentBuilder {
         positions.push(p.x, p.y, p.z);
         uvs.push(c * 0.4, (s - sStart) * 0.012);
 
-        if (h > 42) colTmp.lerpColors(colScree, colSnow, Math.min(1, (h - 42) / 28));
-        else if (h > 14) colTmp.lerpColors(colMeadow, colScree, Math.min(1, (h - 14) / 28));
-        else colTmp.copy(colMeadow);
+        sampleBlendedBiomeColor(s, h, colTmp);
         colors.push(colTmp.r, colTmp.g, colTmp.b);
       }
       rows++;
@@ -235,10 +243,27 @@ export class EnvironmentBuilder {
     }
   }
 
-  public update(playerDistance: number, windIntensity: number, dt: number): void {
+  public update(
+    playerDistance: number,
+    windIntensity: number,
+    dt: number,
+    crossings?: Record<string, RoadCrossingState>,
+    skyColor?: THREE.Color,
+    sunColor?: THREE.Color,
+    sunDir?: THREE.Vector3,
+    nightFactor = 0,
+  ): void {
     this.cloudGroup.position.x += dt * (1.2 + windIntensity * 1.4);
     if (this.cloudGroup.position.x > 180) this.cloudGroup.position.x = -180;
     this.vegetation.update(dt, windIntensity);
     this.worldChunks.update(playerDistance, dt);
+    if (crossings) this.wildlifeAndTraffic.update(crossings, dt);
+    if (skyColor && sunColor && sunDir) {
+      this.waterSystem.update(dt, skyColor, sunColor, sunDir, nightFactor);
+    }
+  }
+
+  public dispose(): void {
+    this.waterSystem.dispose();
   }
 }

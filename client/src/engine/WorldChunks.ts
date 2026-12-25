@@ -212,6 +212,125 @@ export class WorldChunks {
         this.getChunk(s).add(house);
       }
     }
+
+    // 5. Golden Valley Agricultural Crop Fields & Barns (2250 - 3350m)
+    const cropMats = [
+      new THREE.MeshStandardMaterial({ color: 0xbfa142, roughness: 0.96 }), // golden wheat
+      new THREE.MeshStandardMaterial({ color: 0x4f7d32, roughness: 0.96 }), // emerald corn
+      new THREE.MeshStandardMaterial({ color: 0x6b563a, roughness: 0.98 }), // tilled soil
+    ];
+    for (let s = 2320; s < 3280; s += 95) {
+      if (getZoneTypeAt(s) === 'crossing') continue;
+      const smp = this.track.sampleTrack(s);
+      for (const side of [-1, 1]) {
+        const lat = side * 52;
+        const hGround = computeTerrainHeight(s, lat);
+        const field = new THREE.Mesh(
+          new THREE.PlaneGeometry(46, 78),
+          cropMats[(Math.floor(s / 95) + (side === 1 ? 1 : 0)) % cropMats.length],
+        );
+        field.rotation.x = -Math.PI / 2;
+        field.position.copy(smp.position).addScaledVector(smp.right, lat).add(new THREE.Vector3(0, hGround + 0.35, 0));
+        field.rotation.z = Math.atan2(smp.right.z, smp.right.x);
+        this.getChunk(s).add(field);
+      }
+    }
+
+    // 6. Highland Metropolis Modern City Skyline (4550 - 5350m)
+    const glassTowerMat = new THREE.MeshStandardMaterial({
+      color: 0x2a3c4f,
+      metalness: 0.82,
+      roughness: 0.18,
+    });
+    const litWindowMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8 });
+    const concreteAptMat = new THREE.MeshStandardMaterial({
+      map: textures.villageFacadeMap,
+      color: 0x9aa3ad,
+      roughness: 0.72,
+    });
+    const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xffefc2 });
+
+    for (let s = 4580; s < 5320; s += 48) {
+      if (getZoneTypeAt(s) === 'bridge' || getZoneTypeAt(s) === 'tunnel') continue;
+      const smp = this.track.sampleTrack(s);
+      for (const side of [-1, 1]) {
+        const lat = side * (36 + rand() * 54);
+        const hGround = computeTerrainHeight(s, lat);
+        const isTower = rand() > 0.42;
+        const w = isTower ? 14 + rand() * 12 : 12 + rand() * 8;
+        const d = isTower ? 14 + rand() * 12 : 14 + rand() * 10;
+        const h = isTower ? 46 + rand() * 72 : 20 + rand() * 24;
+
+        const bldg = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          isTower ? glassTowerMat : concreteAptMat,
+        );
+        body.position.y = h * 0.5;
+        body.castShadow = true;
+        bldg.add(body);
+
+        // Glowing rooftop beacon & horizontal lit floor bands (pops beautifully at sunset/night!)
+        if (isTower) {
+          for (let wy = 10; wy < h - 6; wy += 12) {
+            const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 1.3, d + 0.3), litWindowMat);
+            band.position.y = wy;
+            bldg.add(band);
+          }
+          const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.55, 10, 6), metalMat);
+          spire.position.y = h + 5;
+          bldg.add(spire);
+        }
+
+        const pos = smp.position.clone().addScaledVector(smp.right, lat).add(new THREE.Vector3(0, hGround - 1.2, 0));
+        bldg.position.copy(pos);
+        bldg.rotation.y = Math.atan2(smp.right.z, smp.right.x) + Math.PI / 2;
+        this.getChunk(s).add(bldg);
+
+        // Urban streetlights flanking the corridor
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 7.2, 6), metalMat);
+        post.position.copy(smp.position).addScaledVector(smp.right, side * 16.5).add(new THREE.Vector3(0, 3.2, 0));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), lampBulbMat);
+        bulb.position.copy(post.position).add(new THREE.Vector3(0, 3.6, 0));
+        this.getChunk(s).add(post, bulb);
+      }
+    }
+
+    // 7. Palm Trees in Desert Oasis (4150-4520m) & Azure Coastal Cove (5420-5960m)
+    const palmTrunkMat = new THREE.MeshStandardMaterial({ map: textures.barkMap, color: 0x8d6e4c, roughness: 0.92 });
+    const palmFrondMat = new THREE.MeshStandardMaterial({ map: textures.leafCanopyMap, color: 0x457d39, roughness: 0.8 });
+    const palmZones = [
+      { start: 4160, end: 4510 },
+      { start: 5450, end: 5940 },
+    ];
+    for (const pz of palmZones) {
+      for (let i = 0; i < 36; i++) {
+        const s = pz.start + rand() * (pz.end - pz.start);
+        if (getZoneTypeAt(s) !== 'normal') continue;
+        const side = rand() < 0.5 ? -1 : 1;
+        const lat = side * (22 + rand() * 38);
+        const smp = this.track.sampleTrack(s);
+        const hGround = computeTerrainHeight(s, lat);
+
+        const palm = new THREE.Group();
+        const th = 7.5 + rand() * 4.5;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, th, 6), palmTrunkMat);
+        trunk.position.y = th * 0.5;
+        trunk.rotation.z = (rand() - 0.5) * 0.22;
+        palm.add(trunk);
+
+        for (let f = 0; f < 6; f++) {
+          const frond = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 3.8), palmFrondMat);
+          const a = (f / 6) * Math.PI * 2;
+          frond.position.set(Math.sin(a) * 1.4, th, Math.cos(a) * 1.4);
+          frond.rotation.y = a;
+          frond.rotation.x = 0.42;
+          palm.add(frond);
+        }
+        palm.position.copy(smp.position).addScaledVector(smp.right, lat).add(new THREE.Vector3(0, hGround - 0.4, 0));
+        this.getChunk(s).add(palm);
+      }
+    }
   }
 
   private buildSoaringBirds(): void {

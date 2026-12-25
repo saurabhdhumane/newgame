@@ -125,7 +125,7 @@ export function RacingHud({
           <div className="hud-top-center">
             <div className="progress-card">
               <div className="progress-meta">
-                <span>MOUNTAIN EXPRESS · CP {hud.checkpointIndex}/{hud.totalCheckpoints}</span>
+                <span>{hud.biomeName.toUpperCase()} · CP {hud.checkpointIndex}/{hud.totalCheckpoints}</span>
                 <span>{formatTime(hud.raceTime)} · {remaining}m LEFT</span>
               </div>
               <div className="progress-track">

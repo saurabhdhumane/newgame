@@ -21,7 +21,15 @@ export type RacePhase =
 
 export type ZoneType = 'normal' | 'tunnel' | 'bridge' | 'station' | 'crossing';
 
-export type GameModeId = 'singleplayer' | 'practice' | 'timetrial' | 'multiplayer';
+export type GameModeId =
+  | 'singleplayer'
+  | 'practice'
+  | 'timetrial'
+  | 'longjourney'
+  | 'freedrive'
+  | 'survival'
+  | 'weatherchallenge'
+  | 'multiplayer';
 
 export type SignalAspect = 'green' | 'double_yellow' | 'yellow' | 'red';
 
@@ -340,6 +348,7 @@ export interface HudSnapshot {
   activeLaneCount: number;
   laneCount: number;
   zone: ZoneType;
+  biomeName: string;
   cameraMode: CameraMode;
   fps: number;
   racers: RacerHudEntry[];

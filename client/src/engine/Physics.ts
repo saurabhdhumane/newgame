@@ -201,7 +201,7 @@ export function createInitialRacers(
   });
 
   racers.push(makeRacer('player', playerName.trim() || 'Express Driver', true, playerTrain, laneOrder[0], 1));
-  if (mode === 'practice' || mode === 'timetrial') return racers;
+  if (mode === 'practice' || mode === 'timetrial' || mode === 'freedrive') return racers;
 
   const aiTrains = roster.filter((t) => t.id !== playerTrain.id);
   const count = Math.min(3, aiTrains.length);

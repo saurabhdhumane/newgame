@@ -2,9 +2,21 @@
 
 A high-speed 3D railway racing game built with **React**, **TypeScript**, **Three.js (WebGL)**, and **Web Audio API**.
 
-## Ultra Realistic Graphics & Simulation Features
+## Ultimate Environment, Graphics & Gameplay Expansion
 
 ### Implemented
+- **GLSL Animated Water Rendering (`WaterSystem.ts`)**
+  - Custom vertex/fragment water shader with multi-octave flowing waves, Fresnel sky/environment reflections, sun/moon specular shimmer, shallow-to-deep turquoise transparency, and shoreline foam
+  - **Eagle Gorge River**, **Mirror Alpine Lake**, **Twin Cascading Waterfall** with rising mist particles, **Highland Reservoir**, and **Azure Coastal Ocean Bay**
+- **6 Diverse Geographical Biomes (`BiomeSystem.ts`, `WorldChunks.ts`)**
+  - Smooth cross-faded transitions across **Alpine Countryside → Evergreen Forest & Lake → Golden Valley Plains → Red Mesa Desert → Highland Metropolis (City) → Azure Finish Coast**
+  - Agricultural crop fields, **Modern City glass skyscrapers** with glowing night window bands, streetlights, desert/coastal palm groves, timber-framed alpine villages, and perimeter railway fencing
+- **Living Wildlife & Moving Road Traffic (`WildlifeAndTraffic.ts`)**
+  - Grazing **forest deer**, pasture **cows**, fluttering **butterflies**, and soaring **bird flocks** safely outside the rails
+  - Moving **cars, buses, trucks, motorcycles, and flashing emergency vehicles** obeying active railway crossing barriers and stop lines
+- **Continuous Day-Night Cycle & Celestial Sky (`WeatherSystem.ts`)**
+  - **Sunrise/Morning, Afternoon, Sunset, and Night** with moving sun, glowing **Moon**, **1,000 sparkling stars**, plus auto-cycle in Long Journey & Free Drive
+- **New Playable Modes:** **Long Journey**, **Free Drive**, **Survival**, **Storm Run (Weather Challenge)**, **Practice**, **Time Trial**, and **Single Player Race**
 - **Long-Distance Chunked Railway World (`6.0 km` Mountain Express Corridor)**
   - Track count transitions naturally: **4 → 2 → 3 → 2 → 4 → 2 → 4 → 2 → 4 tracks** with tapered ballast beds and continuous connected rails/sleepers
   - **Chunk-based streaming (`500m` chunks)** keeping nearby scenery active and culling far chunks automatically for smooth Chrome frame rates

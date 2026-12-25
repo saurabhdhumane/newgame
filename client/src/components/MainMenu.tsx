@@ -87,10 +87,46 @@ export function MainMenu({
             <button
               type="button"
               className="mode-btn"
+              id="btn-mode-longjourney"
+              onClick={() => onStartMode('longjourney')}
+            >
+              <Compass size={14} />
+              Long Journey
+            </button>
+            <button
+              type="button"
+              className="mode-btn"
+              id="btn-mode-freedrive"
+              onClick={() => onStartMode('freedrive')}
+            >
+              <Compass size={14} />
+              Free Drive
+            </button>
+            <button
+              type="button"
+              className="mode-btn"
+              id="btn-mode-survival"
+              onClick={() => onStartMode('survival')}
+            >
+              <Trophy size={14} />
+              Survival
+            </button>
+            <button
+              type="button"
+              className="mode-btn"
+              id="btn-mode-weather"
+              onClick={() => onStartMode('weatherchallenge')}
+            >
+              <Timer size={14} />
+              Storm Run
+            </button>
+            <button
+              type="button"
+              className="mode-btn"
               id="btn-mode-practice"
               onClick={() => onStartMode('practice')}
             >
-              <Compass size={15} />
+              <Compass size={14} />
               Practice
             </button>
             <button
@@ -99,7 +135,7 @@ export function MainMenu({
               id="btn-mode-timetrial"
               onClick={() => onStartMode('timetrial')}
             >
-              <Timer size={15} />
+              <Timer size={14} />
               Time Trial
             </button>
           </div>

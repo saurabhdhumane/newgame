@@ -30,6 +30,7 @@ import type {
   ZoneType,
 } from '../shared/types';
 import { AudioEngine } from './AudioEngine';
+import { getBiomeAt } from './BiomeSystem';
 import { buildDriverCabin, type DriverCabin } from './CabinBuilder';
 import { CameraController } from './CameraController';
 import { EnvironmentBuilder } from './EnvironmentBuilder';
@@ -292,6 +293,19 @@ export class GameEngine {
   public startRace(mode: GameModeId = 'singleplayer'): void {
     this.audio.unlock();
     this.setupRacers(mode);
+    if (mode === 'weatherchallenge') {
+      this.weatherSys.setAutoCycle(false);
+      this.weatherSys.apply('storm', 'night', this.settings.graphics);
+      this.track.setWetSurface(true);
+    } else if (mode === 'longjourney' || mode === 'freedrive') {
+      this.weatherSys.setAutoCycle(true);
+      this.weatherSys.apply(this.settings.weather, this.settings.timeOfDay, this.settings.graphics);
+      this.track.setWetSurface(this.weatherSys.isWet());
+    } else {
+      this.weatherSys.setAutoCycle(false);
+      this.weatherSys.apply(this.settings.weather, this.settings.timeOfDay, this.settings.graphics);
+      this.track.setWetSurface(this.weatherSys.isWet());
+    }
     this.phase = 'countdown';
     this.cameraCtrl.reset();
     this.syncTrainMeshes();
@@ -556,13 +570,26 @@ export class GameEngine {
       this.audio.playThunder();
     }
 
+    // Update dynamic water reflections, moving road traffic, wildlife, clouds & flora
+    const updateEnv = (dist: number) =>
+      this.env.update(
+        dist,
+        wind,
+        dt,
+        this.crossings,
+        this.weatherSys.skyColor,
+        this.weatherSys.sunColor,
+        this.weatherSys.sunDir,
+        this.weatherSys.nightFactor,
+      );
+
     if (this.phase === 'menu') {
-      this.env.update(0, wind, dt);
+      updateEnv(0);
       this.cameraCtrl.updateMenuOrbit(this.camera, this.track, dt);
       this.cabin.group.visible = false;
       this.audio.updateRunningAudio(0, false, false, false, 'normal', false, false, dt);
     } else if (this.phase === 'countdown') {
-      this.env.update(playerDist, wind, dt);
+      updateEnv(playerDist);
       this.countdownTimer -= dt;
       const ceilVal = Math.max(0, Math.ceil(this.countdownTimer));
       if (ceilVal < this.lastCountdownInt && ceilVal >= 0) {
@@ -581,7 +608,7 @@ export class GameEngine {
       }
       this.audio.updateRunningAudio(8, false, false, true, 'normal', inCabinView, false, dt);
     } else if (this.phase === 'racing') {
-      this.env.update(playerDist, wind, dt);
+      updateEnv(playerDist);
       this.accumulator += dt;
       const sim = {
         junctions: this.junctions,
@@ -705,7 +732,7 @@ export class GameEngine {
       this.track.updateRailwayVisuals(this.latestSignals, this.junctions, this.crossings);
       this.updateParticles(dt);
     } else if (this.phase === 'crashed') {
-      this.env.update(playerDist, wind, dt);
+      updateEnv(playerDist);
       const dummyInput: InputState = {
         accelerate: false,
         brake: false,
@@ -728,7 +755,7 @@ export class GameEngine {
       this.updateParticles(dt);
       this.audio.updateRunningAudio(0, false, false, false, 'normal', false, false, dt);
     } else if (this.phase === 'finished') {
-      this.env.update(playerDist, wind, dt);
+      updateEnv(playerDist);
       const dummyInput: InputState = {
         accelerate: false,
         brake: false,
@@ -867,6 +894,7 @@ export class GameEngine {
       activeLaneCount: activeLanes.length,
       laneCount: TRACK_CONFIG.laneCount,
       zone: player.zone,
+      biomeName: getBiomeAt(player.distance).name,
       cameraMode: this.cameraMode,
       fps: this.currentFps,
       checkpointIndex,
@@ -923,6 +951,7 @@ export class GameEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
     this.weatherSys.dispose();
+    this.env.dispose();
     this.cabin.dispose();
     this.audio.dispose();
     this.textures.dispose();
