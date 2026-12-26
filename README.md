@@ -1,6 +1,11 @@
 # Railway Rush 3D
 
-A high-speed 3D railway racing game built with **React**, **TypeScript**, **Three.js (WebGL)**, and **Web Audio API**.
+[![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](LICENSE)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Built with Three.js](https://img.shields.io/badge/Three.js-WebGL-000000?logo=three.js)](https://threejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-React-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+
+A high-speed 3D railway racing game and open-world train simulator built with **React**, **TypeScript**, **Three.js (WebGL)**, and **Web Audio API**.
 
 ## Open World Railway Simulator & Career Mode
 
@@ -64,6 +69,15 @@ A high-speed 3D railway racing game built with **React**, **TypeScript**, **Thre
 | Express Horn | `H` | `HORN` button |
 | Pause / Settings | `ESC` | Pause button |
 
+### Passenger Journey Controls
+| Action | Key |
+| --- | --- |
+| Walk / Turn | `W` `A` `S` `D` or Arrow Keys |
+| Run | `Shift` |
+| Jump | `Space` |
+| Toggle 1st / 3rd Person | `V` |
+| Board / Sit / Stand / Exit | `E` |
+
 ## Local Development
 
 ```bash
@@ -78,7 +92,15 @@ npm test
 npm run build
 ```
 
+## Contributing
+
+Contributions are **open and welcome**! Whether you want to fix bugs, enhance 3D train models/biomes, improve physics/audio, or help build the Node.js + Socket.IO multiplayer backend, please read [CONTRIBUTING.md](CONTRIBUTING.md) and open a Pull Request or Issue.
+
 ## Roadmap
-- **Phase 2:** Additional environments (Modern City, Desert Run, Tropical Express, Snow Adventure), power-ups (Turbo, Shield, Recharge, Repair, Slowdown), dynamic weather, expanded Train Garage customization
-- **Phase 3:** Node.js + Express + Socket.IO real-time multiplayer server (2–8 player private rooms, room codes, ready-up lobby, server-authoritative race sync), MongoDB persistence via `MONGODB_URI` with local JSON/in-memory fallback, global leaderboards, user profiles & progression
+- **Phase 2:** Additional environments (dedicated Modern City, Desert Run, Tropical Express, Snow Adventure routes), power-ups (Turbo, Shield, Recharge, Repair, Slowdown), expanded Train Garage customization
+- **Phase 3:** Node.js + Express + Socket.IO real-time multiplayer server (2–8 player private rooms, room codes, ready-up lobby, server-authoritative race/signal/switch/traffic/crash sync), MongoDB persistence via `MONGODB_URI` with local JSON/in-memory fallback, global leaderboards, user profiles & progression
 - **Phase 4–5:** Audio & visual polish, cross-browser QA, and deployment
+
+## License
+
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
