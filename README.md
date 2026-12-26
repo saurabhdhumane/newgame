@@ -1,11 +1,14 @@
 # Railway Rush 3D
 
+[![Play Live](https://img.shields.io/badge/Play%20Live-railway--rush--3d.vercel.app-f4a22c?style=flat&logo=vercel)](https://railway-rush-3d.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Built with Three.js](https://img.shields.io/badge/Three.js-WebGL-000000?logo=three.js)](https://threejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-React-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
 A high-speed 3D railway racing game and open-world train simulator built with **React**, **TypeScript**, **Three.js (WebGL)**, and **Web Audio API**.
+
+**Play live in Chrome:** [https://railway-rush-3d.vercel.app](https://railway-rush-3d.vercel.app)
 
 ## Open World Railway Simulator & Career Mode
 
